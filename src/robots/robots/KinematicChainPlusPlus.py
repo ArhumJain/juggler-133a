@@ -93,15 +93,17 @@ def read_HTML(node):
 #   baseframe to tipframe.  It uses the given node to report problems
 #   and errors.
 #   
-#   TODO: look at the notability file I shared in the discord
-#   TODO (read and understand): Important: this function REQUIRES baseframe be the root of the URDF.
+#   Look at the notability file I shared in the discord
+#   Important: this function REQUIRES baseframe be the root of the URDF
+#   (or at least, be in the same "branch" above teh tipframe).
 #   if not, then the while loop fails when it reaches the root because
 #   the root has no parents. Therefore, it alone is insufficient for 
 #   finding a chain between two arbitrary links in a tree structure URDF.
 #
-#   Instead, the caller of this function is responsible for concatenating
+#   Instead, the caller of this function is responsible for taking the
 #   the non-root baseframe -> root chain and the tipframe -> root chain,
-#   and must also appropriately invert one of the chains
+#   and appropriately combining them to get the non-root baseframe -> tipframe
+#   chain.
 #
 def parse_HTML(node, html, baseframe, tipframe):
     # Convert the URDF string into a Robot object and report.
@@ -200,12 +202,9 @@ class JointType(enum.Enum):
     LINEAR   = 2
 
 # Define a single step in the URDF (kinematic chain).
-# TODO: add a joint name field for use in identification in the future,
+# maybe TODO: add a joint name field for use in identification in the future,
 # so that each jacobian consistently has 29 columns
 # maybe TODO: add parent and child link name fields
-# maybe TODO: add a function which returns a new URDFStep() instance that is the 
-# inverse of the transform (from child to parent instead of parent to child).
-# this would be helpful for inversion inside KinematicChain
 # 
 class URDFStep():
     def __init__(self, name, type, Tshift, nlocal):
@@ -267,27 +266,30 @@ class KinematicChain():
             })
         
         self.jointnames = [j['name'] for j in self.joints if j['axis'] is not None]
+        if self.jointnames != list(expectedjointnames):
+                    error(node, "URDF joints do not match the expected names: " +
+                        str(expectedjointnames))
+                    
         self.dof = {name: i for i, name in enumerate(self.jointnames)} # List of dof id's, essentially each revolute joint is given
                                                                        # a 0-indexed id
         self.dofs = len(self.dof)
+        
         self.links = {}
         for link in robot.links:
             if link.inertial is not None:
                 self.links[link.name] = {"mass": link.inertial.mass, "origin": np.array(link.inertial.origin.xyz)}
 
-        self.chains = {'pelvis': []} # This is to essentially to map the joints that contribute to the motion of a given link.
+        self.chains = {'pelvis': []} # This is to essentially to map the joints that contribute to the motion of a given link wrt pelvix.
                                      # When calculating the Jacobian, this allows us to compute the total translational contribution of
                                      # each joint leading up to link in question. The keys are the link name and the values are a list
                                      # of the joints specified by their dof id. 
+                                     # TODO, rewrite __init__ to take in arbitrary root frame rather than assume 'pelvis'?
         for joint in self.joints:
-            parent = self.chains[joint['parent']]
+            parent = self.chains[joint['parent']] #this is the list of joint dof ids that contribute to the movement of the parent link
             if joint['axis'] is not None:
                 parent = parent + [(self.dof[joint['name']])]
-            self.chains[joint['child']] = parent
+            self.chains[joint['child']] = parent  #the child link contribution is the parent's joint dof id list, plus this joint
 
-        if self.jointnames != list(expectedjointnames):
-            error(node, "URDF joints do not match the expected names: " +
-                str(expectedjointnames))
 
         # # Read the URDF's HTML description.
         # html = read_HTML(node)
@@ -325,7 +327,8 @@ class KinematicChain():
     #                      "".join(str(step) for step in self.chain)))
 
 
-
+    # TODO: document this as the fkin which gives the COM, not the fkin to a general link
+    # TODO: maybe remove all the rotation outputs from this function, seeing COM is purely translational
     def fkin(self, q):
         if (len(q) != self.dofs):
             error(self.node, "Given %d joint angles, expected %d" %
@@ -333,27 +336,27 @@ class KinematicChain():
 
         joint_positions = np.zeros((self.dofs, 3))
         joint_axes = np.zeros((self.dofs, 3))
-        T = {'pelvis': Teye()} # list of tarnsformations associated with joints AND links
+        T = {'pelvis': Teye()} # list of transformations associated with joints AND links
         for joint in self.joints:
             Tjoint = T[joint['parent']] @ joint['Tshift'] # this only works as expected if all parents come before children 
-                                              # which for the URDF we have is true
+                                              # in the URDF, which for the URDF we have is true
             if joint['axis'] is not None:
-                Tjoint = Tjoint @ T_from_Rp(Rotn(joint['axis'], q[self.dof[joint['name']]]), pzero())
                 i = self.dof[joint['name']]
+                Tjoint = Tjoint @ T_from_Rp(Rotn(joint['axis'], q[i]), pzero())
                 joint_positions[i] = p_from_T(Tjoint)
                 joint_axes[i] = R_from_T(Tjoint) @ joint['axis']
             T[joint['child']] = Tjoint # the link which is a child of this joint k's frame should also have its frame be the same frame 
                                 # as the joint k. then, naturally, the offset of the COM of the link will be a positional shift 
                                 # from the origin of this frame
 
-        com = {} # for each link, stores centers of masses in base frame
+        com = {} # for each link, stores centers of masses wrt root frame
         total_mass = 0.0
         weighted_sum = np.zeros(3)
         for name, link in self.links.items():
             com[name] = R_from_T(T[name]) @ link['origin'] + p_from_T(T[name]) # rotate the COM position vector whose coords
-                                                                             # are w.r.t. the joint before it into the base frame
+                                                                             # are w.r.t. the joint before it into the root frame
                                                                              # and also shift by the shift of the joint prior w.r.t
-                                                                             # to the base frame.
+                                                                             # to the root frame.
             total_mass += link['mass']
             weighted_sum += link['mass'] * com[name]
 
@@ -363,21 +366,23 @@ class KinematicChain():
         Jv = np.zeros((3,self.dofs)) # 3 x 29
         Jw = np.zeros((3, self.dofs))
 
+        #TODO: maybe refactor to have fkin function that calculates J to each link's COM, then do weighted additions directly on 3x29 J matricies
         for name, link in self.links.items():
             for i in self.chains[name]: # for each link, iterate over the joints influencing it and thus influencing the total CoM
                 Jv[:, i] += (link['mass'] / total_mass) * cross(joint_axes[i], com[name] - joint_positions[i])
 
         # Jacobians of the right foot velocity and angular velocity w.r.t to the PELVIS frame
+        pf = p_from_T(T['right_ankle_roll_link']) # In pelvis frame
+        Rf = R_from_T(T['right_ankle_roll_link']) # rotion of the right foot in the pelvis frame
         Jvf = np.zeros((3, self.dofs))
         Jwf = np.zeros((3, self.dofs))
-        pfoot = p_from_T(T['right_ankle_roll_link']) # In pelvis frame
         for i in self.chains['right_ankle_roll_link']:
-            Jvf[:, i] = cross(joint_axes[i], pfoot - joint_positions[i]) # pfoot and joint_positions also in pelvis frame
+            Jvf[:, i] = cross(joint_axes[i], pf - joint_positions[i]) # pf and joint_positions also in pelvis frame
             Jwf[:, i] = joint_axes[i]
-        Rf = R_from_T(T['right_ankle_roll_link']) # rotion of the right foot in the pelvis frame
+        
         # World frame here is really just the frame of the foot which we define as "planted" in the world
-        pworld = Rf.T @ (ptip - pfoot)
-        Jvworld = Rf.T @ (Jv - Jvf + crossmat(ptip - pfoot) @ Jwf)
+        pworld = Rf.T @ (ptip - pf)
+        Jvworld = Rf.T @ (Jv - Jvf + crossmat(ptip - pf) @ Jwf)
 
         return pworld, rtip, Jvworld, Jw
 

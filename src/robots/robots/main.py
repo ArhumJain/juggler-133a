@@ -71,19 +71,19 @@ class TrajectoryNode(Node):
         self.chain = KinematicChain(self, 'world', 'tip', self.jointnames, read_HTML(self))
 
         # Define the matching initial joint/task positions.
-        self.q0 = np.radians(np.zeros(29))
+        self.q0 = np.radians(np.zeros(len(self.jointnames)))
         (self.p0, self.R0, _, _) = self.chain.fkin(self.q0)
 
+        # Define constants needed for trajectory
         self.pcenter = self.p0
         self.radius  = 0.05
         self.zamp    = 0
         self.pstart  = self.pcenter + np.array([self.radius, 0.0, 0.0])
 
-        # FIXME: WHAT ELSE DO WE NEED TO INITIALIZE FOR THE INVERSE KINEMATICS?
+        # Define variables needed for inverse kinematics
         self.lam = 20
         self.qc = self.q0
         self.e = np.zeros(6)
-
         w = np.ones(29)
         # w[0:12] = 25.0 # weight legs so they don't go as crazy
         self.W = np.diag(1 / np.sqrt(w))
@@ -128,7 +128,7 @@ class TrajectoryNode(Node):
         
         t = fmod(self.t, 11)
         ##############################################################
-        # COMPUTE THE TRAJECTORY AT THIS TIME INSTANCE.
+        # COMPUTE THE TRAJECTORY FOR THE CENTER OF MASS AT THIS TIME INSTANCE.
 
         # # Stop everything after 11s - makes the graphing nicer.
         if self.t > 11.0:
@@ -168,7 +168,7 @@ class TrajectoryNode(Node):
             wd = nz() * (pi/2 * sRdot)
 
         
-        # FIXME: IMPLEMENT THE FULL 6 DOF INVERSE KINEMATICS.
+        # COMPUTE THE INVERSE KINEMATICS FOR THE CENTER OF MASS
         qclast = self.qc
         elast = self.e
         
