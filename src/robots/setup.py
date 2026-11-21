@@ -1,7 +1,7 @@
 from setuptools import find_packages, setup
 from glob import glob
 
-package_name = 'src'
+package_name = 'robots'
 
 # # Create a mapping of other files to be copied in the src -> install
 # # build.  This is a list of tuples.  The first entry in the tuple is
@@ -26,6 +26,8 @@ setup(
         ('share/ament_index/resource_index/packages',
             ['resource/' + package_name]),
         ('share/' + package_name, ['package.xml']),
+        ('share/' + package_name + '/launch', glob('launch/*')),
+        ('share/' + package_name + '/rviz',   glob('rviz/*')),
     ],
     install_requires=['setuptools'],
     zip_safe=True,
@@ -35,13 +37,8 @@ setup(
     license='TODO: License declaration',
     tests_require=['pytest'],
     entry_points={
-        'console_scripts': [
-            'hw5p1      = hw5code.hw5p1:main',
-            'hw5p2      = hw5code.hw5p2:main',
-            'hw5p3      = hw5code.hw5p3:main',
-            'hw5p4      = hw5code.hw5p4:main',
-            'hw5p5      = hw5code.hw5p5:main',
-            'hw5p6      = hw5code.hw5p6:main',
-        ],
-    },
+          'console_scripts': [
+              'main = robots.main:main',
+          ],
+      },
 )
