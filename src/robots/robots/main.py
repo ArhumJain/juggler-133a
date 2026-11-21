@@ -67,8 +67,9 @@ class TrajectoryNode(Node):
             'right_shoulder_yaw_joint', 'right_elbow_joint',
             'right_wrist_roll_joint', 'right_wrist_pitch_joint', 'right_wrist_yaw_joint']
 
+
         # Set up the kinematic chain object.
-        self.chain = KinematicChain(self, 'world', 'tip', self.jointnames, read_HTML(self))
+        self.chain = KinematicChain(self, 'pelvis', self.jointnames, read_HTML(self))
 
         # Define the matching initial joint/task positions.
         self.q0 = np.radians(np.zeros(len(self.jointnames)))
@@ -76,7 +77,7 @@ class TrajectoryNode(Node):
 
         # Define constants needed for trajectory
         self.pcenter = self.p0
-        self.radius  = 0.05
+        self.radius  = 0.2
         self.zamp    = 0
         self.pstart  = self.pcenter + np.array([self.radius, 0.0, 0.0])
 

@@ -241,15 +241,17 @@ class URDFStep():
 #   This stores the information provided by the URDF in the form of
 #   kinematic chain (list of steps).  In particular, see the fkin()
 #   function, as it walks up the chain to determine the transforms.
+#   rootframe is the parent of all links, usually pelvis for humanoid
 #
 
 # Define the full kinematic chain
 
 class KinematicChain():
     # Initialization - load the URDF and set up the chain.
-    def __init__(self, node, baseframe, tipframe, expectedjointnames, urdf):
+    def __init__(self, node, rootframe, expectedjointnames, urdf):
         # Store the node (so we can properly report errors later).
         self.node = node
+        self.rootframe = rootframe
 
         robot = Robot.from_xml_string(urdf)
         self.joints = [] # We create this list because traversing single branches is insufficient (a humanoid is
@@ -267,8 +269,8 @@ class KinematicChain():
         
         self.jointnames = [j['name'] for j in self.joints if j['axis'] is not None]
         if self.jointnames != list(expectedjointnames):
-                    error(node, "URDF joints do not match the expected names: " +
-                        str(expectedjointnames))
+            error(node, "URDF joints do not match the expected names: " + str(expectedjointnames)
+                  + "\nURDF joints: " + str(self.jointnames))
                     
         self.dof = {name: i for i, name in enumerate(self.jointnames)} # List of dof id's, essentially each revolute joint is given
                                                                        # a 0-indexed id
@@ -278,12 +280,14 @@ class KinematicChain():
         for link in robot.links:
             if link.inertial is not None:
                 self.links[link.name] = {"mass": link.inertial.mass, "origin": np.array(link.inertial.origin.xyz)}
+        if self.rootframe not in self.links:
+            error(node, f"URDF links don't contain the provided rootframe of {self.rootframe}. URDF links: {list(self.links)}")
 
-        self.chains = {'pelvis': []} # This is to essentially to map the joints that contribute to the motion of a given link wrt pelvix.
+        self.chains = {self.rootframe: []} # This is to essentially to map the joints that contribute to the motion of a given link wrt pelvis.
                                      # When calculating the Jacobian, this allows us to compute the total translational contribution of
                                      # each joint leading up to link in question. The keys are the link name and the values are a list
                                      # of the joints specified by their dof id. 
-                                     # TODO, rewrite __init__ to take in arbitrary root frame rather than assume 'pelvis'?
+
         for joint in self.joints:
             parent = self.chains[joint['parent']] #this is the list of joint dof ids that contribute to the movement of the parent link
             if joint['axis'] is not None:
@@ -328,6 +332,7 @@ class KinematicChain():
 
 
     # TODO: document this as the fkin which gives the COM, not the fkin to a general link
+    # TODO: refactor this function to separate the distinct functionalities
     # TODO: maybe remove all the rotation outputs from this function, seeing COM is purely translational
     def fkin(self, q):
         if (len(q) != self.dofs):
@@ -336,7 +341,7 @@ class KinematicChain():
 
         joint_positions = np.zeros((self.dofs, 3))
         joint_axes = np.zeros((self.dofs, 3))
-        T = {'pelvis': Teye()} # list of transformations associated with joints AND links
+        T = {self.rootframe: Teye()} # list of transformations associated with joints AND links
         for joint in self.joints:
             Tjoint = T[joint['parent']] @ joint['Tshift'] # this only works as expected if all parents come before children 
                                               # in the URDF, which for the URDF we have is true
@@ -360,7 +365,7 @@ class KinematicChain():
             total_mass += link['mass']
             weighted_sum += link['mass'] * com[name]
 
-        # both ptip and rtip are in the pelvis frame
+        # both ptip and rtip are in the root (pelvis) frame
         ptip = weighted_sum / total_mass # ptip is really just com but this naming is to make it clear this is the task outputted
         rtip = np.eye(3)
         Jv = np.zeros((3,self.dofs)) # 3 x 29
