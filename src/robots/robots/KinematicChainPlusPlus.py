@@ -295,64 +295,78 @@ class KinematicChain():
             self.chains[joint['child']] = parent  #the child link contribution is the parent's joint dof id list, plus this joint
 
 
-        # # Read the URDF's HTML description.
-        # html = read_HTML(node)
-        #
-        # # Parse the HTML to find the kinematic chain steps.
-        # self.chain = parse_HTML(node, html, baseframe, tipframe)
-        # self.steps = len(self.chain)
-        #
-        # # Set/count the active DOF numbers, walking up the chain.
-        # dof = 0
-        # for step in self.chain:
-        #     if step.type == JointType.FIXED:
-        #         step.dof = None         # Skip fixed steps.
-        #     else:
-        #         step.dof = dof          # Mark the active dof number
-        #         dof += 1                # Increment the dof number
-        # self.dofs = dof
-        # info(node, "URDF has %d steps, %d active DOFs:" %
-        #      (self.steps, self.dofs))
-        #
-        # # Report the steps we found.
-        # for (i, step) in enumerate(self.chain):
-        #     info(node, "Step #%d %s" % (i, repr(step)))
-        #
-        # # Confirm the active joint names matches the expectation.
-        # jointnames = [s.name for s in self.chain if s.type != JointType.FIXED]
-        # if jointnames != list(expectedjointnames):
-        #     error(node, "Chain does not match the expected names: " +
-        #           str(expectedjointnames))
-
-
     # # Report the details of the chain (of each step).
     # def report(self):
     #     info(self.node, ("The chain steps are:\n" +
     #                      "".join(str(step) for step in self.chain)))
 
-
-    # TODO: document this as the fkin which gives the COM, not the fkin to a general link
-    # TODO: refactor this function to separate the distinct functionalities
-    # TODO: maybe remove all the rotation outputs from this function, seeing COM is purely translational
-    def fkin(self, q):
+    """
+    For a given joint position q, gives a dictionary of the T matrix of each link wrt the rootframe defined in init,
+    gives a list of joint_positions wrt rootframe, and gives a list of joint revolute axes wrt rootframe
+    """
+    def fkin_compute_T_dict(self, q):
         if (len(q) != self.dofs):
-            error(self.node, "Given %d joint angles, expected %d" %
-                  (len(q), self.dofs))
+            error(self.node, "Given %d joint angles, expected %d" %(len(q), self.dofs))
 
         joint_positions = np.zeros((self.dofs, 3))
         joint_axes = np.zeros((self.dofs, 3))
         T = {self.rootframe: Teye()} # list of transformations associated with joints AND links
         for joint in self.joints:
             Tjoint = T[joint['parent']] @ joint['Tshift'] # this only works as expected if all parents come before children 
-                                              # in the URDF, which for the URDF we have is true
+                                                # in the URDF, which for the URDF we have is true
             if joint['axis'] is not None:
                 i = self.dof[joint['name']]
                 Tjoint = Tjoint @ T_from_Rp(Rotn(joint['axis'], q[i]), pzero())
                 joint_positions[i] = p_from_T(Tjoint)
                 joint_axes[i] = R_from_T(Tjoint) @ joint['axis']
             T[joint['child']] = Tjoint # the link which is a child of this joint k's frame should also have its frame be the same frame 
-                                # as the joint k. then, naturally, the offset of the COM of the link will be a positional shift 
-                                # from the origin of this frame
+                                # as the joint k.
+        return T, joint_positions, joint_axes
+
+    """
+    For a given tipframe (link) and joint position q, gives the position p, rotation R, velocity jacobian Jv,
+    and rotation jacobian Jw with respect to the rootframe defined in init. For Jacobians, the columns
+    representing joints that have no contribution to the specified tip are still there, just a 0 column.
+    This ensures all returned Jacobians have the same dimension, regardless of tipframe
+    """
+    def fkin_root(self, tipframe, q):
+        # compute the T matrix wrt rootframe (pelvis) of each link
+        T, joint_positions, joint_axes = self.fkin_compute_T_dict(q)
+
+        # Use T matricies to calculate tip position and orientaiton w.r.t the rootframe
+        p = p_from_T(T['right_ankle_roll_link'])
+        R = R_from_T(T['right_ankle_roll_link'])
+
+        # Use joint_axes and joint_positions to calculate Jacobian wrt the rootframe
+        Jv = np.zeros((3, self.dofs))
+        Jw = np.zeros((3, self.dofs))
+        for i in self.chains['right_ankle_roll_link']:
+            Jv[:, i] = cross(joint_axes[i], p - joint_positions[i]) # pf and joint_positions also in pelvis frame
+            Jw[:, i] = joint_axes[i]
+
+        return p, R, Jv, Jw
+
+    """
+    For a given link and joint position q, gives the position of the center of mass of *just that link* (the mass
+    distribution of other links do not contribute to this result), and the Jacobian which can be used to compute
+    the translational veloctiy of *just that link*. The Jacobian output is 3xnum_joints regardless of link choice.
+    """
+    def fkin_single_link_COM(self, link_name, q):
+        # rotate the COM position vector whose coords are w.r.t. the joint before it into the root frame
+        # and also shift by the shift of the joint prior w.r.t to the root frame.
+        p_com = R_from_T(T[link_name]) @ link['origin'] + p_from_T(T[name]) 
+        TODO: instead of having every function call fkin_compute_T_dict, just require that main.py's update()
+        call fkin_compute_T_dict, and then have fkin_compute_T_dict save to self.T etc so that each function
+        here can access those values without having to redo computation
+        
+        return p_com, Jv_com
+
+    # TODO: document this as the fkin which gives the COM, not the fkin to a general link
+    # TODO: refactor this function to separate the distinct functionalities
+    # TODO: maybe remove all the rotation outputs from this function, seeing COM is purely translational
+    def fkin_COM(self, q):
+        # compute the T matrix wrt rootframe (pelvis) of each link
+        T, joint_positions, joint_axes = self.fkin_compute_T_dict(q)
 
         com = {} # for each link, stores centers of masses wrt root frame
         total_mass = 0.0
@@ -390,6 +404,8 @@ class KinematicChain():
         Jvworld = Rf.T @ (Jv - Jvf + crossmat(ptip - pf) @ Jwf)
 
         return pworld, rtip, Jvworld, Jw
+
+
 
     # Compute the forward kinematics!
     # def fkin(self, q):
