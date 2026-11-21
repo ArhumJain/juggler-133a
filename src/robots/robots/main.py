@@ -85,7 +85,7 @@ class TrajectoryNode(Node):
         self.e = np.zeros(6)
 
         w = np.ones(29)
-        w[0:12] = 25.0 # weight legs so they don't go as crazy
+        # w[0:12] = 25.0 # weight legs so they don't go as crazy
         self.W = np.diag(1 / np.sqrt(w))
 
 
