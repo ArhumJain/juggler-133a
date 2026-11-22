@@ -48,9 +48,11 @@ from utils.TransformHelpers  import *
 def info(node, string):
     node.get_logger().info("KinematicChain: " + string)
 
+
 def error(node, string):
     node.get_logger().error("KinematicChain: " + string)
     raise Exception(string)
+
 
 def read_HTML(node):
     """Helper Function: Read URDF's HTML from /robot_description
@@ -230,12 +232,6 @@ def read_HTML(node):
 #             f"{prefix}dof     {str(self.dof)}\n")
 
 
-#
-#   Kinematic Chain Object
-#
-
-
-
 class KinematicChain():
     """This stores the information provided by the URDF in the form of
     kinematic chain (list of steps).  In particular, see the fkin()
@@ -244,7 +240,16 @@ class KinematicChain():
     """
     def __init__(self, node, rootframe, expectedjointnames, urdf):
         """Initialization - load the URDF and set up the chain.
-        TODO: more explanation
+        
+        Reads through the urdf and produces four main attributes:
+        self.joints: a list of dictionaries recording the properties of each choint
+        sefl.dof: a dictionary that maps each joint name to a unique 0-indexed id
+        self.links: a dictionary where the keys are the name of each link and the values are
+                    dictionaries recording the mass and center of mass of each link
+        self.chains: a dictionary where the keys the name of each link and the values are
+                     lists of the ids of joints that affect the link
+
+        See shared notability file for notes on the data structure of each attribute
         """
         # Store the node (so we can properly report errors later).
         self.node = node
@@ -254,7 +259,6 @@ class KinematicChain():
         self.joints = [] # We create this list because traversing single branches is insufficient (a humanoid is
                          # a tree linkage) so we maintain a "database" of every joint, this also gives us flexibility
                          # for future alternate tasks.
-
         for j in robot.joints:
             self.joints.append({
                 "name": j.name,
@@ -284,13 +288,11 @@ class KinematicChain():
                                      # When calculating the Jacobian, this allows us to compute the total translational contribution of
                                      # each joint leading up to link in question. The keys are the link name and the values are a list
                                      # of the joints specified by their dof id. 
-
         for joint in self.joints:
             parent = self.chains[joint['parent']] #this is the list of joint dof ids that contribute to the movement of the parent link
             if joint['axis'] is not None:
                 parent = parent + [(self.dof[joint['name']])]
             self.chains[joint['child']] = parent  #the child link contribution is the parent's joint dof id list, plus this joint
-
 
     def update_fkin_variables(self, q):
         """Must be called before using any other fkin method
@@ -315,7 +317,6 @@ class KinematicChain():
             # the link which is a child of this joint k's frame should also have its frame be the same frame as the joint k.
             self.T[joint['child']] = Tjoint 
 
-
     def fkin_root(self, tipframe):
         """Must call update_fkin_variables once every loop before using this method.
         For a given tipframe (link) and joint position q, gives the position p, rotation R, velocity jacobian Jv,
@@ -336,7 +337,6 @@ class KinematicChain():
 
         return p, R, Jv, Jw
 
-
     def fkin_single_link_COM_root(self, link_name):
         """Must call update_fkin_variables once every loop before using this method.
         For a given link and joint position q, gives the position of the center of mass of *just that link* (the mass
@@ -354,7 +354,6 @@ class KinematicChain():
             Jv_COM[:, i] += cross(self.joint_axes[i], p_COM - self.joint_positions[i])
 
         return p_COM, Jv_COM
-
 
     def fkin_overall_COM_root(self):
         """Must call update_fkin_variables once every loop before using this method.
@@ -382,6 +381,8 @@ class KinematicChain():
         For a set of given p, R, Jv, Jw describing a tip frame, which are assumed to
         be expressed wrt the common rootframe (usually pelvis), this method returns 
         those tip frame  values wrt the provided base_frame (such as 'right_ankle_roll_link').
+
+        See shared notability file for these equations written in more conventional algebraic style
         """
         if base_frame_name not in self.links:
             error(self.node, f"URDF links don't contain the provided baseframe of {base_frame_name}. URDF links: {list(self.links)}")
@@ -402,14 +403,6 @@ class KinematicChain():
         Jw_tip_wrt_base = R_root_wrt_base @ (Jw_tip_wrt_root - Jw_base_wrt_root)
 
         return p_tip_wrt_base, R_tip_wrt_base, Jv_tip_wrt_base, Jw_tip_wrt_base
-
-
-        
-        # World frame here is really just the frame of the foot which we define as "planted" in the world
-        pworld = Rf.T @ (ptip - pf)
-        Jvworld = Rf.T @ (Jv - Jvf + crossmat(ptip - pf) @ Jwf)
-
-        return pworld, rtip, Jvworld, Jw
 
     def fkin_overall_COM_base(self, base_frame_name):
         """Must call update_fkin_variables once every loop before using this method.

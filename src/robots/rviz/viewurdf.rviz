@@ -362,7 +362,7 @@ Visualization Manager:
           Value: false
       Marker Scale: 1.5
       Name: TF
-      Show Arrows: true
+      Show Arrows: false
       Show Axes: true
       Show Names: false
       Tree:
@@ -503,5 +503,5 @@ Window Geometry:
   Views:
     collapsed: false
   Width: 1200
-  X: 671
-  Y: 337
+  X: 972
+  Y: 295
