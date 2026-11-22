@@ -7,6 +7,7 @@ Panels:
         - /Global Options1
         - /Grid1/Offset1
         - /RobotModel1/Description Topic1
+        - /TF1
       Splitter Ratio: 0.5676470398902893
     Tree Height: 542
   - Class: rviz_common/Selection
@@ -276,92 +277,90 @@ Visualization Manager:
       Filter (whitelist): ""
       Frame Timeout: 15
       Frames:
-        All Enabled: true
+        All Enabled: false
         d435_link:
-          Value: true
+          Value: false
         desired:
           Value: true
         head_link:
-          Value: true
+          Value: false
         imu_in_pelvis:
-          Value: true
+          Value: false
         imu_in_torso:
-          Value: true
+          Value: false
         left_ankle_pitch_link:
-          Value: true
+          Value: false
         left_ankle_roll_link:
-          Value: true
+          Value: false
         left_elbow_link:
-          Value: true
+          Value: false
         left_hip_pitch_link:
-          Value: true
+          Value: false
         left_hip_roll_link:
-          Value: true
+          Value: false
         left_hip_yaw_link:
-          Value: true
+          Value: false
         left_knee_link:
-          Value: true
+          Value: false
         left_rubber_hand:
-          Value: true
+          Value: false
         left_shoulder_pitch_link:
-          Value: true
+          Value: false
         left_shoulder_roll_link:
-          Value: true
+          Value: false
         left_shoulder_yaw_link:
-          Value: true
+          Value: false
         left_wrist_pitch_link:
-          Value: true
+          Value: false
         left_wrist_roll_link:
-          Value: true
+          Value: false
         left_wrist_yaw_link:
-          Value: true
+          Value: false
         logo_link:
-          Value: true
+          Value: false
         mid360_link:
-          Value: true
+          Value: false
         pelvis:
-          Value: true
+          Value: false
         pelvis_contour_link:
-          Value: true
+          Value: false
         right_ankle_pitch_link:
-          Value: true
+          Value: false
         right_ankle_roll_link:
-          Value: true
+          Value: false
         right_elbow_link:
-          Value: true
+          Value: false
         right_hip_pitch_link:
-          Value: true
+          Value: false
         right_hip_roll_link:
-          Value: true
+          Value: false
         right_hip_yaw_link:
-          Value: true
+          Value: false
         right_knee_link:
-          Value: true
+          Value: false
         right_rubber_hand:
-          Value: true
+          Value: false
         right_shoulder_pitch_link:
-          Value: true
+          Value: false
         right_shoulder_roll_link:
-          Value: true
+          Value: false
         right_shoulder_yaw_link:
-          Value: true
+          Value: false
         right_wrist_pitch_link:
-          Value: true
+          Value: false
         right_wrist_roll_link:
-          Value: true
+          Value: false
         right_wrist_yaw_link:
-          Value: true
+          Value: false
         torso_link:
-          Value: true
+          Value: false
         waist_roll_link:
-          Value: true
+          Value: false
         waist_support_link:
-          Value: true
+          Value: false
         waist_yaw_link:
-          Value: true
-        world:
-          Value: true
-      Marker Scale: 1
+          Value: false
+      Marker Scale: 1.5
       Name: TF
       Show Arrows: true
       Show Axes: true
@@ -385,7 +384,8 @@ Visualization Manager:
                 right_knee_link:
                   right_ankle_pitch_link:
                     right_ankle_roll_link:
-                      {}
+                      desired:
+                        {}
           waist_yaw_link:
             waist_roll_link:
               torso_link:
@@ -419,9 +419,6 @@ Visualization Manager:
                                 {}
                 waist_support_link:
                   {}
-        world:
-          desired:
-            {}
       Update Interval: 0
       Value: true
   Enabled: true
@@ -470,7 +467,7 @@ Visualization Manager:
   Views:
     Current:
       Class: rviz_default_plugins/Orbit
-      Distance: 4.837461948394775
+      Distance: 3.7435646057128906
       Enable Stereo Rendering:
         Stereo Eye Separation: 0.05999999865889549
         Stereo Focal Distance: 1
@@ -485,10 +482,10 @@ Visualization Manager:
       Invert Z Axis: false
       Name: Current View
       Near Clip Distance: 0.009999999776482582
-      Pitch: 0.5353979468345642
+      Pitch: 0.5147970914840698
       Target Frame: <Fixed Frame>
       Value: Orbit (rviz)
-      Yaw: 5.888584613800049
+      Yaw: 5.903583526611328
     Saved: ~
 Window Geometry:
   Displays:
@@ -506,5 +503,5 @@ Window Geometry:
   Views:
     collapsed: false
   Width: 1200
-  X: 466
-  Y: 470
+  X: 671
+  Y: 337

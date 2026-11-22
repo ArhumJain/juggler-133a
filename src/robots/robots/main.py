@@ -214,7 +214,7 @@ class TrajectoryNode(Node):
         #  qc and qcdot = Joint Commands  as  /joint_states  to view/plot
         #  pd and Rd    = Task pos/orient as  /pose & TF     to view/plot
         #  vd and wd    = Task velocities as  /twist         to      plot
-        header=Header(stamp=self.now.to_msg(), frame_id='world')
+        header=Header(stamp=self.now.to_msg(), frame_id=self.baseframe)
         self.pubjoint.publish(JointState(
             header=header,
             name=self.jointnames,
