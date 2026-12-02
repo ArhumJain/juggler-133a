@@ -66,28 +66,34 @@ class TrajectoryNode(Node):
             'right_shoulder_pitch_joint', 'right_shoulder_roll_joint',
             'right_shoulder_yaw_joint', 'right_elbow_joint',
             'right_wrist_roll_joint', 'right_wrist_pitch_joint', 'right_wrist_yaw_joint']
+        self.dofs = len(self.jointnames)
+        
+        self.baseframe = 'right_ankle_roll_link'
 
 
-        # Set up the kinematic chain object.
+        # Set up the kinematic chain object
+        # (not to be confused with the self.chains that is defined within the KinematicChain class).
         self.chain = KinematicChain(self, 'pelvis', self.jointnames, read_HTML(self))
 
         # Define the matching initial joint/task positions.
-        self.q0 = np.radians(np.zeros(len(self.jointnames)))
-        (self.p0, self.R0, _, _) = self.chain.fkin(self.q0)
+        self.q0_COM = np.radians(np.zeros(self.dofs))
+        self.chain.update_fkin_variables(self.q0_COM)
+        self.p0_COM, _ = self.chain.fkin_overall_COM_base(self.baseframe)
 
         # Define constants needed for trajectory
-        self.pcenter = self.p0
-        self.radius  = 0.2
-        self.zamp    = 0
-        self.pstart  = self.pcenter + np.array([self.radius, 0.0, 0.0])
+        self.pcenter_COM = self.p0_COM
+        self.radius_COM  = 0.2
+        self.zamp_COM    = 0
+        self.pstart_COM  = self.pcenter_COM + np.array([self.radius_COM, 0.0, 0.0])
 
         # Define variables needed for inverse kinematics
         self.lam = 20
-        self.qc = self.q0
-        self.e = np.zeros(6)
-        w = np.ones(29)
+        self.qc = self.q0_COM
+        self.e_COM = np.zeros(3)
+        self.Jv_COM = np.zeros((3, self.dofs))
+        w_COM = np.ones(29)
         # w[0:12] = 25.0 # weight legs so they don't go as crazy
-        self.W = np.diag(1 / np.sqrt(w))
+        self.W_COM = np.diag(1 / np.sqrt(w_COM))
 
 
         ##############################################################
@@ -139,13 +145,10 @@ class TrajectoryNode(Node):
         # Decide which phase we are in:
         if self.t < 3.0:
             # Approach movement:
-            (s0, s0dot) = goto(self.t, 3.0, 0.0, 1.0)
+            (s0_COM, s0dot_COM) = goto(self.t, 3.0, 0.0, 1.0)
 
-            pd = self.p0 + (self.pstart - self.p0) * s0
-            vd =           (self.pstart - self.p0) * s0dot
-
-            Rd = Rotz(-pi/2 * s0)
-            wd = nz() * (-pi/2 * s0dot)
+            pd_COM = self.p0_COM + (self.pstart_COM - self.p0_COM) * s0_COM
+            vd_COM = (self.pstart_COM - self.p0_COM) * s0dot_COM
 
         else:
             # Pre-compute the path variables.  To show different
@@ -154,37 +157,56 @@ class TrajectoryNode(Node):
             t  = (self.t - 3.0)
             t1 = (self.t - 3.0) % 8.0
     
-            (theta, thetadot) = goto(t, 8.0, 0.0, 4*pi)
-
-            if t1 < 4.0:
-                (sR, sRdot) = goto(t1, 4.0, -1.0,  1.0)
-            else:
-                (sR, sRdot) = goto(t1-4.0, 4.0,  1.0, -1.0)
+            (theta_COM, thetadot_COM) = goto(t, 8.0, 0.0, 4*pi)
 
             # Use the path variables to compute the trajectory.
-            pd = self.pcenter + np.array([ self.radius*cos(theta), self.radius*sin(theta),   self.zamp*sin(2*theta)])
-            vd =                np.array([-self.radius*sin(theta), self.radius*cos(theta), 2*self.zamp*cos(2*theta)]) * thetadot
+            r = self.radius_COM
+            pd_COM = self.pcenter_COM + np.array([r*cos(theta_COM), r*sin(theta_COM), self.zamp_COM*sin(2*theta_COM)])
+            vd_COM = np.array([-r*sin(theta_COM), r*cos(theta_COM), 2*self.zamp_COM*cos(2*theta_COM)]) * thetadot_COM
 
-            Rd = Rotz(pi/2 * sR)
-            wd = nz() * (pi/2 * sRdot)
 
         
         # COMPUTE THE INVERSE KINEMATICS FOR THE CENTER OF MASS
+        # retrieve values from last cycle
         qclast = self.qc
-        elast = self.e
-        
-        ptip, rtip, Jv, Jw = self.chain.fkin(qclast);
-        J = np.vstack((Jv, Jw));
-        v6d = np.concatenate((vd, wd)); # full state desired
-        # qcdot = np.linalg.pinv(J) @ (v6d + self.lam * (elast)) # unweighted standard moore penrose pseudoinverse
-        qcdot = self.W @ np.linalg.pinv(J @ self.W) @ (v6d + self.lam * (elast)) # weighted inverse
+        elast_COM = self.e_COM
+        Jvlast_COM = self.Jv_COM
 
-        qc = qclast + self.dt * qcdot
-        ptipc, rtipc, _, _ = self.chain.fkin(qc)
-        e = np.concatenate((pd - ptipc, eR(Rd, rtipc)));
+        # do inverse kinematics
+        xr_COM = vd_COM + self.lam * (elast_COM)
+        qcdot_COM = self.W_COM @ np.linalg.pinv(Jvlast_COM @ self.W_COM) @ xr_COM # weighted pseudoinverse
+        qc_COM = qclast + self.dt * qcdot_COM
 
-        self.qc = qc
-        self.e = e
+        # calculate and store values for next cycle
+        self.chain.update_fkin_variables(qc_COM)
+        pc_COM, Jv_COM = self.chain.fkin_overall_COM_base(self.baseframe)
+        e_COM = pd_COM - pc_COM
+        self.qc = qc_COM
+        self.e_COM = e_COM
+        self.Jv_COM = Jv_COM
+
+        #rename variable for the sake of publisher
+        qc = qc_COM
+        qcdot = qcdot_COM
+        Rd = np.eye(3)
+        pd = pd_COM
+        vd = vd_COM
+        wd = np.zeros(3)
+
+        # Implementation of 6-vector inverse kinematics that involves rotation
+        # Does not apply to the COM above because only position of COM is defined
+        # ptip, rtip, Jv, Jw = self.chain.fkin(qclast);
+        # J = np.vstack((Jv, Jw));
+        # v6d = np.concatenate((vd, wd)); # full state desired
+        # # qcdot = np.linalg.pinv(J) @ (v6d + self.lam * (elast)) # unweighted standard moore penrose pseudoinverse
+        # qcdot = self.W @ np.linalg.pinv(J @ self.W) @ (v6d + self.lam * (elast)) # weighted inverse
+
+        # qc = qclast + self.dt * qcdot
+        # ptipc, rtipc, _, _ = self.chain.fkin(qc)
+        # e = np.concatenate((pd - ptipc, eR(Rd, rtipc)));
+
+        # self.qc = qc
+        # self.e = e
 
 
         ##############################################################
@@ -192,7 +214,7 @@ class TrajectoryNode(Node):
         #  qc and qcdot = Joint Commands  as  /joint_states  to view/plot
         #  pd and Rd    = Task pos/orient as  /pose & TF     to view/plot
         #  vd and wd    = Task velocities as  /twist         to      plot
-        header=Header(stamp=self.now.to_msg(), frame_id='world')
+        header=Header(stamp=self.now.to_msg(), frame_id=self.baseframe)
         self.pubjoint.publish(JointState(
             header=header,
             name=self.jointnames,
