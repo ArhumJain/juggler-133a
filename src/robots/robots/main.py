@@ -79,7 +79,7 @@ class TrajectoryNode(Node):
         self.q0_COM = np.radians(np.zeros(self.dofs))
         self.chain.update_fkin_variables(self.q0_COM)
         self.p0_COM, _ = self.chain.fkin_overall_COM_base(self.baseframe)
-        self.p0_left_COM, _, _, _ = self.chain.fkin_tip_COM_base(self.secondary_frame, self.baseframe)
+        self.p0_left_COM, self.R0_left_COM, _, _ = self.chain.fkin_tip_COM_base(self.secondary_frame, self.baseframe)
 
         # Define constants needed for COM trajectory
         self.pcenter_COM = self.p0_COM
@@ -105,6 +105,7 @@ class TrajectoryNode(Node):
         self.prev_qc = self.q0_COM
         self.prev_pd_COM = self.p0_COM[:2]
         self.prev_pd_left_COM = self.p0_left_COM
+        self.prev_Rd_left_COM = self.R0_left_COM
 
         ##############################################################
         # Setup the logistics of the node:
@@ -198,9 +199,9 @@ class TrajectoryNode(Node):
         xrdot_COM = vd_COM + self.lam * (e_COM)
         
         # compute the reference task velocity for the hands (secondary task)
-        pc_left_COM, R_left_COM, Jv_left_COM, Jw_left_COM = self.chain.fkin_tip_COM_base(self.secondary_frame, self.baseframe)
+        pc_left_COM, Rc_left_COM, Jv_left_COM, Jw_left_COM = self.chain.fkin_tip_COM_base(self.secondary_frame, self.baseframe)
         J_left_COM = np.concatenate([Jv_left_COM, Jw_left_COM])
-        e_left_COM = np.concatenate([self.prev_pd_left_COM - pc_left_COM, eR(Rd_left_COM, R_left_COM)]) #TODO, use last cycle's Rd, not this cycles
+        e_left_COM = np.concatenate([self.prev_pd_left_COM - pc_left_COM, eR(self.prev_Rd_left_COM, Rc_left_COM)])
         xrdot_left_COM = np.concatenate([vd_left_COM, wd_left_COM]) + self.lam_l * (e_left_COM)  
 
         # Combine the tasks and calculate joint velocities with inverse kinematics (using the appropriate Jacobian inverses)
@@ -220,6 +221,7 @@ class TrajectoryNode(Node):
         self.prev_qc = qc
         self.prev_pd_COM = pd_COM
         self.prev_pd_left_COM = pd_left_COM
+        self.prev_Rd_left_COM = Rd_left_COM
 
         # Arbitrary outputs for publishers
         Rd = np.eye(3)
