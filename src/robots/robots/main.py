@@ -63,7 +63,8 @@ class TrajectoryNode(Node):
         self.dofs = len(self.jointnames)
         
         self.baseframe = 'right_ankle_roll_link'
-        self.secondary_frame = "left_rubber_hand"
+        self.secondary_frame_left = "left_rubber_hand"
+        self.secondary_frame_right = "right_rubber_hand"
 
         # Set up the kinematic chain object
         # (not to be confused with the self.chains that is defined within the KinematicChain class).
@@ -73,7 +74,8 @@ class TrajectoryNode(Node):
         self.q0_COM = np.radians(np.zeros(self.dofs))
         self.chain.update_fkin_variables(self.q0_COM)
         self.p0_COM, _ = self.chain.fkin_overall_COM_base(self.baseframe)
-        self.p0_left_COM, self.R0_left_COM, _, _ = self.chain.fkin_tip_COM_base(self.secondary_frame, self.baseframe)
+        self.p0_left_COM, self.R0_left_COM, _, _ = self.chain.fkin_tip_COM_base(self.secondary_frame_left, self.baseframe)
+        self.p0_right_COM, self.R0_right_COM, _, _ = self.chain.fkin_tip_COM_base(self.secondary_frame_right, self.baseframe)
 
         # Define constants needed for COM trajectory
         self.pcenter_COM = self.p0_COM
@@ -82,10 +84,10 @@ class TrajectoryNode(Node):
         self.pstart_COM  = self.pcenter_COM + np.array([self.radius_COM, 0.0, 0.0])
 
         # Define the constants needed for the hand trajectory
-        self.pcenter_left_COM = self.p0_left_COM
-        self.radius_left_COM = 0.2
-        self.zamp_left_COM = 0.1
-        self.pstart_left_COM = self.pcenter_left_COM + np.array([self.radius_left_COM, 0.0, 0.0])
+        # self.pcenter_left_COM = self.p0_left_COM
+        # self.radius_left_COM = 0.2
+        # self.zamp_left_COM = 0.1
+        # self.pstart_left_COM = self.pcenter_left_COM + np.array([self.radius_left_COM, 0.0, 0.0])
 
         # Define constants needed for inverse kinematics
         self.lam_primary = 20       # lambda to calculate xr for primary COM task
@@ -96,9 +98,10 @@ class TrajectoryNode(Node):
 
         # Initialise variables needed for inverse kinematics (updated every loop)
         self.prev_qc = self.q0_COM
-        self.prev_pd_COM = self.p0_COM[:2]
-        self.prev_pd_left_COM = self.p0_left_COM
-        self.prev_Rd_left_COM = self.R0_left_COM
+        self.prev_pd_COM = self.p0_COM[:2]                  #primary
+        self.prev_pd_left_COM = self.p0_left_COM            #seconary
+        # self.prev_Rd_left_COM = self.R0_left_COM
+        self.prev_nd_left_COM = self.R0_left_COM[:, 1]
 
         ##############################################################
         # Setup the logistics of the node:
@@ -149,17 +152,17 @@ class TrajectoryNode(Node):
         # Decide which phase we are in:
         if self.t < 3.0:
             # Approach movement:
-            (s0_COM, s0dot_COM) = goto(self.t, 3.0, 0.0, 1.0)
+            (s0, s0dot) = goto(self.t, 3.0, 0.0, 1.0)
 
             # Use the path variables to compute the primary COM trajectory.
-            pd_COM = self.p0_COM[:2] + ((self.pstart_COM - self.p0_COM) * s0_COM)[:2]
-            vd_COM = ((self.pstart_COM - self.p0_COM) * s0dot_COM)[:2]
+            pd_COM = self.p0_COM[:2] + ((self.pstart_COM - self.p0_COM) * s0)[:2]
+            vd_COM = ((self.pstart_COM - self.p0_COM) * s0dot)[:2]
 
             # calculate the secondary hand trajectory
             pd_left_COM = self.p0_left_COM
             vd_left_COM = np.zeros(3)
-            Rd_left_COM = np.eye(3)
-            wd_left_COM = np.zeros(3)
+            nd_left_COM = np.array([0, cos(pi/2 * s0), -sin(pi/2 * s0)])
+            wd_left_COM = np.array([0, -pi/2 * s0dot * sin(pi/2 * s0), -pi/2 * s0dot * cos(pi/2 * s0)])
         else:
             # Pre-compute the path variables.  To show different
             # options, we compute the position path variable using
@@ -175,10 +178,10 @@ class TrajectoryNode(Node):
             vd_COM = np.array([-r*sin(theta_COM), r*cos(theta_COM)]) * thetadot_COM
 
             # calculate the secondary hand trajectory
-            pd_left_COM = self.pcenter_left_COM
+            pd_left_COM = self.p0_left_COM
             vd_left_COM = np.zeros(3)
-            Rd_left_COM = np.eye(3)
-            wd_left_COM = np.zeros(3)
+            nd_left_COM = np.array([0, 0, -1])
+            wd_left_COM = np.array([0, 0, 0])
 
         # INVERSE KINEMATICS
         # use fkin on qc from last cycle, then calculate errors based on stored desired tasks
@@ -198,11 +201,11 @@ class TrajectoryNode(Node):
         #                                                     vd_left_COM,
         #                                                     wd_left_COM)
 
-        J_left_COM, xrdot_left_COM = self.tip_COM_5DoF_fkin(self.secondary_frame,
+        J_left_COM, xrdot_left_COM = self.tip_COM_5DoF_fkin(self.secondary_frame_left,
                                                             self.prev_pd_left_COM,
-                                                            np.array([0, 0, -1]),
+                                                            self.prev_nd_left_COM,
                                                             vd_left_COM,
-                                                            np.array([0, 0, 0]))
+                                                            wd_left_COM)
 
         # Combine the tasks and calculate joint velocities with inverse kinematics (using the appropriate Jacobian inverses)
         # Based on GeneralizedInverse handout section 3
@@ -221,7 +224,7 @@ class TrajectoryNode(Node):
         self.prev_qc = qc
         self.prev_pd_COM = pd_COM
         self.prev_pd_left_COM = pd_left_COM
-        self.prev_Rd_left_COM = Rd_left_COM
+        self.prev_nd_left_COM = nd_left_COM
 
         # Arbitrary outputs for publishers
         Rd = np.eye(3)
@@ -251,25 +254,25 @@ class TrajectoryNode(Node):
             child_frame_id='desired',
             transform=Transform_from_Rp(Rd,pd)))
 
-    def tip_COM_6DoF_fkin(self, tipframe, prev_pd_tip_COM, prev_Rd_tip_COM, vd_tip_COM, wd_tip_COM):
-        """ For a given tip frame's COM, its previous desired position and orientation, and its current desired
-        linear and angular velocity, computes and returns the 6 task Jacobian and the 6 task reference velocity.
-        Can be used for both the left and right hand.
-        """
-        # compute the reference task velocity for the hands (secondary task)
-        pc_tip_COM, Rc_tip_COM, Jv_tip_COM, Jw_tip_COM = self.chain.fkin_tip_COM_base(tipframe, self.baseframe)
-        J_tip_COM = np.vstack([Jv_tip_COM, Jw_tip_COM])
-        ep_tip_COM = prev_pd_tip_COM - pc_tip_COM
-        eR_tip_COM = eR(prev_Rd_tip_COM, Rc_tip_COM)
-        e_tip_COM = np.concatenate([ep_tip_COM, eR_tip_COM])
-        xrdot_tip_COM = np.concatenate([vd_tip_COM, wd_tip_COM]) + self.lam_secondary * (e_tip_COM) 
+    # def tip_COM_6DoF_fkin(self, tipframe, prev_pd_tip_COM, prev_Rd_tip_COM, vd_tip_COM, wd_tip_COM):
+    #     """ For a given tip frame's COM, its previous desired position and orientation, and its current desired
+    #     linear and angular velocity, computes and returns the 6 task Jacobian and the 6 task reference velocity.
+    #     Can be used for both the left and right hand.
+    #     """
+    #     # compute the reference task velocity for the hands (secondary task)
+    #     pc_tip_COM, Rc_tip_COM, Jv_tip_COM, Jw_tip_COM = self.chain.fkin_tip_COM_base(tipframe, self.baseframe)
+    #     J_tip_COM = np.vstack([Jv_tip_COM, Jw_tip_COM])
+    #     ep_tip_COM = prev_pd_tip_COM - pc_tip_COM
+    #     eR_tip_COM = eR(prev_Rd_tip_COM, Rc_tip_COM)
+    #     e_tip_COM = np.concatenate([ep_tip_COM, eR_tip_COM])
+    #     xrdot_tip_COM = np.concatenate([vd_tip_COM, wd_tip_COM]) + self.lam_secondary * (e_tip_COM) 
 
-        return J_tip_COM, xrdot_tip_COM
+    #     return J_tip_COM, xrdot_tip_COM
 
     def tip_COM_5DoF_fkin(self, tipframe, prev_pd_tip_COM, prev_nd_tip_COM, vd_tip_COM, wd_tip_COM):
         """ For a given tip frame's COM, its previous desired position and y axis normal vector (which points out the 
-        back of the palm for the 29dof robot hands), and its current desired linear and angular velocity, computes and
-        returns the 5 task Jacobian and the 5 task reference velocity.
+        back of the palm for the 29dof robot left hand and the front of the palm for the right hand), and its current
+        desired linear and angular velocity, computes and returns the 5 task Jacobian and the 5 task reference velocity.
         The orientation task only has 2 dimensions because it only has to set the position of the normal vector.
         See Dec 02 notes in shared notability file for derivation
         Can be used for both the left and right hand.
