@@ -1,2 +1,2 @@
 [tool.ruff.lint]
-ignore = ["F841"]
+ignore = ["F841", "RUF059"]

@@ -79,6 +79,7 @@ class TrajectoryNode(Node):
         self.q0_COM = np.radians(np.zeros(self.dofs))
         self.chain.update_fkin_variables(self.q0_COM)
         self.p0_COM, _ = self.chain.fkin_overall_COM_base(self.baseframe)
+        self.p0_left_COM, _, _, _ = self.chain.fkin_tip_COM_base("left_rubber_hand", self.baseframe)
 
         # Define constants needed for trajectory
         self.pcenter_COM = self.p0_COM
@@ -86,14 +87,22 @@ class TrajectoryNode(Node):
         self.zamp_COM    = 0
         self.pstart_COM  = self.pcenter_COM + np.array([self.radius_COM, 0.0, 0.0])
 
+        self.pcenter_left_COM = self.p0_left_COM
+        self.radius_left_COM = 0.2
+        self.zamp_left_COM = 0.1
+        self.pstart_left_COM = self.pcenter_left_COM + np.array([self.radius_left_COM, 0.0, 0.0])
+
+
         # Define variables needed for inverse kinematics
         self.lam = 20
-        self.qc = self.q0_COM
-        self.e_COM = np.zeros(3)
-        self.Jv_COM = np.zeros((3, self.dofs))
+        self.lam_l = 20
+        self.prev_qc = self.q0_COM
+        self.prev_pd_COM = self.p0_COM
+        self.prev_pd_left_COM = self.p0_left_COM
         w_COM = np.ones(29)
         # w[0:12] = 25.0 # weight legs so they don't go as crazy
         self.W_COM = np.diag(1 / np.sqrt(w_COM))
+        # self.W_COM = np.diag(w_COM)
 
 
         ##############################################################
@@ -150,6 +159,10 @@ class TrajectoryNode(Node):
             pd_COM = self.p0_COM + (self.pstart_COM - self.p0_COM) * s0_COM
             vd_COM = (self.pstart_COM - self.p0_COM) * s0dot_COM
 
+            pd_left_COM = self.p0_left_COM
+            vd_left_COM = np.zeros(3)
+            Rd_left_COM = np.eye(3)
+            wd_left_COM = np.zeros(3)
         else:
             # Pre-compute the path variables.  To show different
             # options, we compute the position path variable using
@@ -158,36 +171,53 @@ class TrajectoryNode(Node):
             t1 = (self.t - 3.0) % 8.0
     
             (theta_COM, thetadot_COM) = goto(t, 8.0, 0.0, 4*pi)
+            (theta_left_COM, thetadot_left_COM) = goto(t, 8.0, 0.0, 4*pi)
 
             # Use the path variables to compute the trajectory.
             r = self.radius_COM
-            pd_COM = self.pcenter_COM + np.array([r*cos(theta_COM), r*sin(theta_COM), self.zamp_COM*sin(2*theta_COM)])
-            vd_COM = np.array([-r*sin(theta_COM), r*cos(theta_COM), 2*self.zamp_COM*cos(2*theta_COM)]) * thetadot_COM
+            pd_COM = self.pcenter_COM + np.array([r*cos(theta_COM), 
+                                                  r*sin(theta_COM), 
+                                                  self.zamp_COM*sin(2*theta_COM)])
+            vd_COM = np.array([-r*sin(theta_COM), 
+                               r*cos(theta_COM), 
+                               2*self.zamp_COM*cos(2*theta_COM)]) * thetadot_COM
 
+            pd_left_COM = self.pcenter_left_COM
+            vd_left_COM = np.zeros(3)
+            Rd_left_COM = np.eye(3)
+            wd_left_COM = np.zeros(3)
 
-        
-        # COMPUTE THE INVERSE KINEMATICS FOR THE CENTER OF MASS
-        # retrieve values from last cycle
-        qclast = self.qc
-        elast_COM = self.e_COM
-        Jvlast_COM = self.Jv_COM
-
-        # do inverse kinematics
-        xr_COM = vd_COM + self.lam * (elast_COM)
-        qcdot_COM = self.W_COM @ np.linalg.pinv(Jvlast_COM @ self.W_COM) @ xr_COM # weighted pseudoinverse
-        qc_COM = qclast + self.dt * qcdot_COM
 
         # calculate and store values for next cycle
-        self.chain.update_fkin_variables(qc_COM)
-        pc_COM, Jv_COM = self.chain.fkin_overall_COM_base(self.baseframe)
-        e_COM = pd_COM - pc_COM
-        self.qc = qc_COM
-        self.e_COM = e_COM
-        self.Jv_COM = Jv_COM
+        self.chain.update_fkin_variables(self.prev_qc)
 
-        #rename variable for the sake of publisher
-        qc = qc_COM
-        qcdot = qcdot_COM
+        pc_COM, Jv_COM = self.chain.fkin_overall_COM_base(self.baseframe)
+        pc_left_COM, R_left_COM, Jv_left_COM, Jw_left_COM = self.chain.fkin_tip_COM_base("left_rubber_hand", self.baseframe)
+        J_left_COM = np.concatenate([Jv_left_COM, Jw_left_COM])
+
+        e_COM = self.prev_pd_COM - pc_COM
+        e_left_COM = np.concatenate([self.prev_pd_left_COM - pc_left_COM, eR(Rd_left_COM, R_left_COM)])
+        
+        # COMPUTE THE INVERSE KINEMATICS FOR THE CENTER OF MASS
+
+        # do inverse kinematics
+        xrdot_COM = vd_COM + self.lam * (e_COM)
+        
+        xrdot_left_COM = np.concatenate([vd_left_COM, wd_left_COM]) + self.lam_l * (e_left_COM)
+        qcdot_left_COM = np.linalg.pinv(J_left_COM) @ xrdot_left_COM
+        
+        Jv_COM_Weighted_Inv = self.W_COM @ np.linalg.pinv(Jv_COM @ self.W_COM)
+        J_left_COMstar = J_left_COM @ (np.eye(self.dofs) - Jv_COM_Weighted_Inv @ Jv_COM)
+        qcdot_left_COM = np.linalg.pinv(J_left_COMstar) @ (xrdot_left_COM - J_left_COM @ Jv_COM_Weighted_Inv @ xrdot_COM)
+
+
+        qcdot = Jv_COM_Weighted_Inv @ (xrdot_COM - Jv_COM @ qcdot_left_COM) + qcdot_left_COM
+        qc = self.prev_qc + self.dt * qcdot
+
+        self.prev_qc = qc
+        self.prev_pd_COM = pd_COM
+        self.prev_pd_left_COM = pd_left_COM
+
         Rd = np.eye(3)
         pd = pd_COM
         vd = vd_COM

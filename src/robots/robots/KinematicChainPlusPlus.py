@@ -343,17 +343,21 @@ class KinematicChain():
         distribution of other links do not contribute to this result), and the Jacobian which can be used to compute
         the translational veloctiy of the COM of *just that link*.
         The Jacobian output is 3xnum_joints regardless of link choice.
+        The orientation of the COM of a link is the same as the orientation of the link.
         """
         # rotate the COM position vector whose coords are w.r.t. the joint before it into the root frame
         # and also shift by the shift of the joint prior w.r.t to the root frame.
         p_COM = R_from_T(self.T[link_name]) @ self.links[link_name]['origin'] + p_from_T(self.T[link_name]) 
+        R_COM = R_from_T(self.T[link_name])
 
         # for each link, iterate over the joints influencing it and thus influencing the total CoM
         Jv_COM = np.zeros((3,self.dofs)) # 3 x 29
+        Jw_COM = np.zeros((3,self.dofs)) # 3 x 29
         for i in self.chains[link_name]: 
             Jv_COM[:, i] += cross(self.joint_axes[i], p_COM - self.joint_positions[i])
+            Jw_COM[:, i] = self.joint_axes[i]
 
-        return p_COM, Jv_COM
+        return p_COM, R_COM, Jv_COM, Jw_COM
 
     def fkin_overall_COM_root(self):
         """Must call update_fkin_variables once every loop before using this method.
@@ -367,7 +371,7 @@ class KinematicChain():
                
         for name, link in self.links.items():
             total_mass += link['mass']
-            p_COM, Jv_COM = self.fkin_single_link_COM_root(name)
+            p_COM, _, Jv_COM, _ = self.fkin_single_link_COM_root(name)
             p_COM_weighted_sum += link['mass'] * p_COM
             Jv_COM_weighted_sum += link['mass'] * Jv_COM
 
@@ -376,11 +380,12 @@ class KinematicChain():
 
         return p_overall_COM, Jv_overall_COM
 
+
     def change_of_base_frame(self, p_tip_wrt_root, R_tip_wrt_root, Jv_tip_wrt_root, Jw_tip_wrt_root, base_frame_name):
         """Must call update_fkin_variables once every loop before using this method.
         For a set of given p, R, Jv, Jw describing a tip frame, which are assumed to
         be expressed wrt the common rootframe (usually pelvis), this method returns 
-        those tip frame  values wrt the provided base_frame (such as 'right_ankle_roll_link').
+        those tip frame values wrt the provided base_frame (such as 'right_ankle_roll_link').
 
         See shared notability file for these equations written in more conventional algebraic style
         """
@@ -419,4 +424,23 @@ class KinematicChain():
         #change to base frame
         p_tip_wrt_base, _, Jv_tip_wrt_base, _ = self.change_of_base_frame(p_overall_COM, R, Jv_overall_COM, Jw, base_frame_name)
         return p_tip_wrt_base, Jv_tip_wrt_base
+
+    def fkin_tip_COM_base(self, tip_link, base_frame):
+        """Must call update_fkin_variables once every loop before using this method.
+        At the joint position q, gives the position of the COM of the tip wrt the provided baseframe, and
+        gives the translational velocity Jacobian matrix (3 rows) which encodes how the tip moves (wrt base) 
+        with joint velocity.
+        """
+
+        p_tip_COM, R_tip_COM, Jv_tip_COM, Jw_tip_COM = self.fkin_single_link_COM_root(tip_link)
+        #make up arbitrary R and Jw, as they don't apply to COM
+        # R = np.eye(3)
+        # Jw = np.zeros((3, self.dofs))
+
+        #change to baseframe
+        (p_tip_COM_wrt_base, 
+         R_tip_COM_wrt_base, 
+         Jv_tip_COM_wrt_base,
+         Jw_tip_COM_wrt_base) = self.change_of_base_frame(p_tip_COM, R_tip_COM, Jv_tip_COM, Jw_tip_COM, base_frame)
+        return p_tip_COM_wrt_base, R_tip_COM_wrt_base, Jv_tip_COM_wrt_base, Jw_tip_COM_wrt_base
 
