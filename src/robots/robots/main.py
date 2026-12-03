@@ -97,7 +97,7 @@ class TrajectoryNode(Node):
         self.lam = 20
         self.lam_l = 20
         self.prev_qc = self.q0_COM
-        self.prev_pd_COM = self.p0_COM
+        self.prev_pd_COM = self.p0_COM[:2]
         self.prev_pd_left_COM = self.p0_left_COM
         w_COM = np.ones(29)
         # w[0:12] = 25.0 # weight legs so they don't go as crazy
@@ -156,8 +156,8 @@ class TrajectoryNode(Node):
             # Approach movement:
             (s0_COM, s0dot_COM) = goto(self.t, 3.0, 0.0, 1.0)
 
-            pd_COM = self.p0_COM + (self.pstart_COM - self.p0_COM) * s0_COM
-            vd_COM = (self.pstart_COM - self.p0_COM) * s0dot_COM
+            pd_COM = self.p0_COM[:2] + ((self.pstart_COM - self.p0_COM) * s0_COM)[:2]
+            vd_COM = ((self.pstart_COM - self.p0_COM) * s0dot_COM)[:2]
 
             pd_left_COM = self.p0_left_COM
             vd_left_COM = np.zeros(3)
@@ -175,12 +175,8 @@ class TrajectoryNode(Node):
 
             # Use the path variables to compute the trajectory.
             r = self.radius_COM
-            pd_COM = self.pcenter_COM + np.array([r*cos(theta_COM), 
-                                                  r*sin(theta_COM), 
-                                                  self.zamp_COM*sin(2*theta_COM)])
-            vd_COM = np.array([-r*sin(theta_COM), 
-                               r*cos(theta_COM), 
-                               2*self.zamp_COM*cos(2*theta_COM)]) * thetadot_COM
+            pd_COM = self.pcenter_COM[:2] + np.array([r*cos(theta_COM), r*sin(theta_COM)])
+            vd_COM = np.array([-r*sin(theta_COM), r*cos(theta_COM)]) * thetadot_COM
 
             pd_left_COM = self.pcenter_left_COM
             vd_left_COM = np.zeros(3)
@@ -192,6 +188,8 @@ class TrajectoryNode(Node):
         self.chain.update_fkin_variables(self.prev_qc)
 
         pc_COM, Jv_COM = self.chain.fkin_overall_COM_base(self.baseframe)
+        Jv_COM = Jv_COM[:-1, :]
+        pc_COM = pc_COM[:-1]
         pc_left_COM, R_left_COM, Jv_left_COM, Jw_left_COM = self.chain.fkin_tip_COM_base("left_rubber_hand", self.baseframe)
         J_left_COM = np.concatenate([Jv_left_COM, Jw_left_COM])
 
@@ -219,8 +217,8 @@ class TrajectoryNode(Node):
         self.prev_pd_left_COM = pd_left_COM
 
         Rd = np.eye(3)
-        pd = pd_COM
-        vd = vd_COM
+        pd = np.concatenate([pd_COM, [0]])
+        vd = np.concatenate([vd_COM, [0]])
         wd = np.zeros(3)
 
         # Implementation of 6-vector inverse kinematics that involves rotation
