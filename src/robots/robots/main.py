@@ -99,7 +99,6 @@ class TrajectoryNode(Node):
         w_COM = np.ones(29)
         # w[0:12] = 25.0 # weight legs so they don't go as crazy
         self.W_COM = np.diag(1 / np.sqrt(w_COM))
-        # self.W_COM = np.diag(w_COM)
 
         # Initialise variables needed for inverse kinematics (updated every loop)
         self.prev_qc = self.q0_COM
@@ -207,12 +206,14 @@ class TrajectoryNode(Node):
         # Combine the tasks and calculate joint velocities with inverse kinematics (using the appropriate Jacobian inverses)
         # Based on GeneralizedInverse handout section 3
         Jv_COM_Weighted_Inv = self.W_COM @ np.linalg.pinv(Jv_COM @ self.W_COM) # Weighted inverse of primary
+        qcdot_COM = Jv_COM_Weighted_Inv @ xrdot_COM
         # qcdot_left_COM = np.linalg.pinv(J_left_COM) @ xrdot_left_COM # naive qdot for secondary task that didn't work well
         # Daniel Nov 11 class notes to calculate the optimal qdot for secondary
         J_left_COMstar = J_left_COM @ (np.eye(self.dofs) - Jv_COM_Weighted_Inv @ Jv_COM)
-        qcdot_left_COM = np.linalg.pinv(J_left_COMstar) @ (xrdot_left_COM - J_left_COM @ Jv_COM_Weighted_Inv @ xrdot_COM) 
-        qcdot = Jv_COM_Weighted_Inv @ (xrdot_COM - Jv_COM @ qcdot_left_COM) + qcdot_left_COM
-        # TODO maybe have the code be more readable but less efficient by using the factored version of equations
+        qcdot_left_COM = np.linalg.pinv(J_left_COMstar) @ (xrdot_left_COM - J_left_COM @ Jv_COM_Weighted_Inv @ xrdot_COM)
+        # Using the less efficient but more readable version of the equation
+        qcdot = qcdot_COM + (np.eye(self.dofs) - Jv_COM_Weighted_Inv @ Jv_COM) @ qcdot_left_COM
+        # qcdot = Jv_COM_Weighted_Inv @ (xrdot_COM - Jv_COM @ qcdot_left_COM) + qcdot_left_COM # older more efficient version
 
         # Calculate joint positions through numerical integration of joint velocities
         qc = self.prev_qc + self.dt * qcdot
