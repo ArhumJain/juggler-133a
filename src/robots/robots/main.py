@@ -99,9 +99,10 @@ class TrajectoryNode(Node):
         # Initialise variables needed for inverse kinematics (updated every loop)
         self.prev_qc = self.q0_COM
         self.prev_pd_COM = self.p0_COM[:2]                  #primary
-        self.prev_pd_left_COM = self.p0_left_COM            #seconary
-        # self.prev_Rd_left_COM = self.R0_left_COM
+        self.prev_pd_left_COM = self.p0_left_COM            #seconary left
         self.prev_nd_left_COM = self.R0_left_COM[:, 1]
+        self.prev_pd_right_COM = self.p0_right_COM          #seconary right
+        self.prev_nd_right_COM = self.R0_right_COM[:, 1]
 
         ##############################################################
         # Setup the logistics of the node:
@@ -161,8 +162,14 @@ class TrajectoryNode(Node):
             # calculate the secondary hand trajectory
             pd_left_COM = self.p0_left_COM
             vd_left_COM = np.zeros(3)
-            nd_left_COM = np.array([0, cos(pi/2 * s0), -sin(pi/2 * s0)])
+            nd_left_COM = np.array([0, cos(pi/2 * s0), -sin(pi/2 * s0)])   #rotate from palm in to palm up (-z)
             wd_left_COM = np.array([0, -pi/2 * s0dot * sin(pi/2 * s0), -pi/2 * s0dot * cos(pi/2 * s0)])
+
+            pd_right_COM = self.p0_right_COM
+            vd_right_COM = np.zeros(3)
+            nd_right_COM = np.array([0, cos(pi/2 * s0), sin(pi/2 * s0)])   #rotate from palm in to palm up (+z)
+            wd_right_COM = np.array([0, -pi/2 * s0dot * sin(pi/2 * s0), pi/2 * s0dot * cos(pi/2 * s0)])
+
         else:
             # Pre-compute the path variables.  To show different
             # options, we compute the position path variable using
@@ -170,7 +177,7 @@ class TrajectoryNode(Node):
             t1 = (self.t - 3.0) % 8.0
     
             (theta_COM, thetadot_COM) = goto(t1, 8.0, 0.0, 4*pi)
-            (theta_left_COM, thetadot_left_COM) = goto(t1, 8.0, 0.0, 4*pi)
+            # (theta_left_COM, thetadot_left_COM) = goto(t1, 8.0, 0.0, 4*pi)
 
             # Use the path variables to compute the primary COM trajectory.
             r = self.radius_COM
@@ -183,6 +190,11 @@ class TrajectoryNode(Node):
             nd_left_COM = np.array([0, 0, -1])
             wd_left_COM = np.array([0, 0, 0])
 
+            pd_right_COM = self.p0_right_COM
+            vd_right_COM = np.zeros(3)
+            nd_right_COM = np.array([0, 0, 1])
+            wd_right_COM = np.array([0, 0, 0])
+
         # INVERSE KINEMATICS
         # use fkin on qc from last cycle, then calculate errors based on stored desired tasks
         self.chain.update_fkin_variables(self.prev_qc)
@@ -194,12 +206,7 @@ class TrajectoryNode(Node):
         e_COM = self.prev_pd_COM - pc_COM
         xrdot_COM = vd_COM + self.lam_primary * (e_COM)
         
-        # compute the reference task velocity for the hands (secondary task)
-        # J_left_COM, xrdot_left_COM = self.tip_COM_6DoF_fkin(self.secondary_frame,
-        #                                                     self.prev_pd_left_COM,
-        #                                                     self.prev_Rd_left_COM,
-        #                                                     vd_left_COM,
-        #                                                     wd_left_COM)
+        # compute the reference task velocity for the hands (secondary tasks) then stack them together as one 10-task
 
         J_left_COM, xrdot_left_COM = self.tip_COM_5DoF_fkin(self.secondary_frame_left,
                                                             self.prev_pd_left_COM,
@@ -207,15 +214,24 @@ class TrajectoryNode(Node):
                                                             vd_left_COM,
                                                             wd_left_COM)
 
+        J_right_COM, xrdot_right_COM = self.tip_COM_5DoF_fkin(self.secondary_frame_right,
+                                                                    self.prev_pd_right_COM,
+                                                                    self.prev_nd_right_COM,
+                                                                    vd_right_COM,
+                                                                    wd_right_COM)
+
+        J_hands = np.vstack([J_left_COM, J_right_COM])
+        xrdot_hands = np.concatenate([xrdot_left_COM, xrdot_right_COM])
+
         # Combine the tasks and calculate joint velocities with inverse kinematics (using the appropriate Jacobian inverses)
         # Based on GeneralizedInverse handout section 3
         Jv_COM_Weighted_Inv = self.W_COM @ np.linalg.pinv(Jv_COM @ self.W_COM) # Weighted inverse of primary
         qcdot_COM = Jv_COM_Weighted_Inv @ xrdot_COM
         # Daniel Nov 11 class notes to calculate the optimal qdot for secondary
-        J_left_COMstar = J_left_COM @ (np.eye(self.dofs) - Jv_COM_Weighted_Inv @ Jv_COM)
-        qcdot_left_COM = np.linalg.pinv(J_left_COMstar) @ (xrdot_left_COM - J_left_COM @ Jv_COM_Weighted_Inv @ xrdot_COM)
+        J_handsstar = J_hands @ (np.eye(self.dofs) - Jv_COM_Weighted_Inv @ Jv_COM)
+        qcdot_hands = np.linalg.pinv(J_handsstar) @ (xrdot_hands - J_hands @ Jv_COM_Weighted_Inv @ xrdot_COM)
         # Using the less efficient but more readable version of the equation
-        qcdot = qcdot_COM + (np.eye(self.dofs) - Jv_COM_Weighted_Inv @ Jv_COM) @ qcdot_left_COM
+        qcdot = qcdot_COM + (np.eye(self.dofs) - Jv_COM_Weighted_Inv @ Jv_COM) @ qcdot_hands
 
         # Calculate joint positions through numerical integration of joint velocities
         qc = self.prev_qc + self.dt * qcdot
@@ -225,6 +241,8 @@ class TrajectoryNode(Node):
         self.prev_pd_COM = pd_COM
         self.prev_pd_left_COM = pd_left_COM
         self.prev_nd_left_COM = nd_left_COM
+        self.prev_pd_right_COM = pd_right_COM
+        self.prev_nd_right_COM = nd_right_COM
 
         # Arbitrary outputs for publishers
         Rd = np.eye(3)
