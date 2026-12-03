@@ -1,10 +1,4 @@
-'''hw6p3sol.py
-
-   This is a skeleton for HW6 Problem 3.  PLEASE EDIT (SEARCH FOR FIXME)!
-
-   This combines position and orientation movements.  It moves (a)
-   from the initial position to the starting point, then (b) up/down
-   while rotating the tip (cube).
+'''main.py
 
    Node:        /trajectory
    Publish:     /joint_states           sensor_msgs/JointState
@@ -198,22 +192,21 @@ class TrajectoryNode(Node):
         xrdot_COM = vd_COM + self.lam * (e_COM)
         
         # compute the reference task velocity for the hands (secondary task)
-        pc_left_COM, Rc_left_COM, Jv_left_COM, Jw_left_COM = self.chain.fkin_tip_COM_base(self.secondary_frame, self.baseframe)
-        J_left_COM = np.concatenate([Jv_left_COM, Jw_left_COM])
-        e_left_COM = np.concatenate([self.prev_pd_left_COM - pc_left_COM, eR(self.prev_Rd_left_COM, Rc_left_COM)])
-        xrdot_left_COM = np.concatenate([vd_left_COM, wd_left_COM]) + self.lam_l * (e_left_COM)  
+        J_left_COM, xrdot_left_COM = self.tip_COM_6DoF_fkin(self.secondary_frame,
+                                                            self.prev_pd_left_COM,
+                                                            self.prev_Rd_left_COM,
+                                                            vd_left_COM,
+                                                            wd_left_COM)
 
         # Combine the tasks and calculate joint velocities with inverse kinematics (using the appropriate Jacobian inverses)
         # Based on GeneralizedInverse handout section 3
         Jv_COM_Weighted_Inv = self.W_COM @ np.linalg.pinv(Jv_COM @ self.W_COM) # Weighted inverse of primary
         qcdot_COM = Jv_COM_Weighted_Inv @ xrdot_COM
-        # qcdot_left_COM = np.linalg.pinv(J_left_COM) @ xrdot_left_COM # naive qdot for secondary task that didn't work well
         # Daniel Nov 11 class notes to calculate the optimal qdot for secondary
         J_left_COMstar = J_left_COM @ (np.eye(self.dofs) - Jv_COM_Weighted_Inv @ Jv_COM)
         qcdot_left_COM = np.linalg.pinv(J_left_COMstar) @ (xrdot_left_COM - J_left_COM @ Jv_COM_Weighted_Inv @ xrdot_COM)
         # Using the less efficient but more readable version of the equation
         qcdot = qcdot_COM + (np.eye(self.dofs) - Jv_COM_Weighted_Inv @ Jv_COM) @ qcdot_left_COM
-        # qcdot = Jv_COM_Weighted_Inv @ (xrdot_COM - Jv_COM @ qcdot_left_COM) + qcdot_left_COM # older more efficient version
 
         # Calculate joint positions through numerical integration of joint velocities
         qc = self.prev_qc + self.dt * qcdot
@@ -252,6 +245,20 @@ class TrajectoryNode(Node):
             child_frame_id='desired',
             transform=Transform_from_Rp(Rd,pd)))
 
+    def tip_COM_6DoF_fkin(self, tipframe, prev_pd_tip_COM, prev_Rd_tip_COM, vd_tip_COM, wd_tip_COM):
+        """ For a given tip frame's COM, its previous desired position and orientation, and its current desired
+        linear and angular velocity, computes and returns the 6 task Jacobian and the 6 task reference velocity.
+        Can be used for both the left and right hand.
+        """
+        # compute the reference task velocity for the hands (secondary task)
+        pc_tip_COM, Rc_tip_COM, Jv_tip_COM, Jw_tip_COM = self.chain.fkin_tip_COM_base(tipframe, self.baseframe)
+        J_tip_COM = np.concatenate([Jv_tip_COM, Jw_tip_COM])
+        ep_tip_COM = prev_pd_tip_COM - pc_tip_COM
+        eR_tip_COM = eR(prev_Rd_tip_COM, Rc_tip_COM)
+        e_tip_COM = np.concatenate([ep_tip_COM, eR_tip_COM])
+        xrdot_tip_COM = np.concatenate([vd_tip_COM, wd_tip_COM]) + self.lam_l * (e_tip_COM) 
+
+        return J_tip_COM, xrdot_tip_COM
 
 #
 #  Main Code
