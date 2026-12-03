@@ -65,6 +65,28 @@ View the robot in RViz and move its joints with the slider GUI:
 ```zsh
 ros2 launch robots viewurdf.launch.py urdf:=src/g1_description/urdf/g1_29dof.urdf
 ```
+
+## Run for Ubuntu
+```bash
+cd ~/juggler-133a/
+source install/setup.bash
+colcon build --symlink-install
+```
+```bash
+cd ~/juggler-133a/
+source install/setup.bash
+ros2 run robot_state_publisher robot_state_publisher src/g1_description/urdf/g1_29dof.urdf
+```
+```bash
+cd ~/juggler-133a/
+source install/setup.bash
+rviz2 -d src/robots/rviz/viewurdf.rviz
+```
+```bash
+cd ~/juggler-133a/
+source ~/juggler-133a/install/setup.bash
+ros2 run robots main
+```
 ## Robot choice
 
 Unitree G1 29-DOF

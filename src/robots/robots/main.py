@@ -69,7 +69,7 @@ class TrajectoryNode(Node):
         self.dofs = len(self.jointnames)
         
         self.baseframe = 'right_ankle_roll_link'
-
+        self.secondary_frame = "left_rubber_hand"
 
         # Set up the kinematic chain object
         # (not to be confused with the self.chains that is defined within the KinematicChain class).
@@ -79,31 +79,32 @@ class TrajectoryNode(Node):
         self.q0_COM = np.radians(np.zeros(self.dofs))
         self.chain.update_fkin_variables(self.q0_COM)
         self.p0_COM, _ = self.chain.fkin_overall_COM_base(self.baseframe)
-        self.p0_left_COM, _, _, _ = self.chain.fkin_tip_COM_base("left_rubber_hand", self.baseframe)
+        self.p0_left_COM, _, _, _ = self.chain.fkin_tip_COM_base(self.secondary_frame, self.baseframe)
 
-        # Define constants needed for trajectory
+        # Define constants needed for COM trajectory
         self.pcenter_COM = self.p0_COM
         self.radius_COM  = 0.2
         self.zamp_COM    = 0
         self.pstart_COM  = self.pcenter_COM + np.array([self.radius_COM, 0.0, 0.0])
 
+        # Define the constants needed for the hand trajectory
         self.pcenter_left_COM = self.p0_left_COM
         self.radius_left_COM = 0.2
         self.zamp_left_COM = 0.1
         self.pstart_left_COM = self.pcenter_left_COM + np.array([self.radius_left_COM, 0.0, 0.0])
 
-
-        # Define variables needed for inverse kinematics
-        self.lam = 20
-        self.lam_l = 20
-        self.prev_qc = self.q0_COM
-        self.prev_pd_COM = self.p0_COM[:2]
-        self.prev_pd_left_COM = self.p0_left_COM
+        # Define constants needed for inverse kinematics
+        self.lam = 20       # lambda to calculate xr for primary COM task
+        self.lam_l = 20     # lambda to calculate xr for secondary COM task
         w_COM = np.ones(29)
         # w[0:12] = 25.0 # weight legs so they don't go as crazy
         self.W_COM = np.diag(1 / np.sqrt(w_COM))
         # self.W_COM = np.diag(w_COM)
 
+        # Initialise variables needed for inverse kinematics (updated every loop)
+        self.prev_qc = self.q0_COM
+        self.prev_pd_COM = self.p0_COM[:2]
+        self.prev_pd_left_COM = self.p0_left_COM
 
         ##############################################################
         # Setup the logistics of the node:
@@ -144,7 +145,7 @@ class TrajectoryNode(Node):
         
         t = fmod(self.t, 11)
         ##############################################################
-        # COMPUTE THE TRAJECTORY FOR THE CENTER OF MASS AT THIS TIME INSTANCE.
+        # COMPUTE THE TRAJECTORY TASKS AT THIS TIME INSTANCE.
 
         # # Stop everything after 11s - makes the graphing nicer.
         if self.t > 11.0:
@@ -156,9 +157,11 @@ class TrajectoryNode(Node):
             # Approach movement:
             (s0_COM, s0dot_COM) = goto(self.t, 3.0, 0.0, 1.0)
 
+            # Use the path variables to compute the primary COM trajectory.
             pd_COM = self.p0_COM[:2] + ((self.pstart_COM - self.p0_COM) * s0_COM)[:2]
             vd_COM = ((self.pstart_COM - self.p0_COM) * s0dot_COM)[:2]
 
+            # calculate the secondary hand trajectory
             pd_left_COM = self.p0_left_COM
             vd_left_COM = np.zeros(3)
             Rd_left_COM = np.eye(3)
@@ -167,75 +170,62 @@ class TrajectoryNode(Node):
             # Pre-compute the path variables.  To show different
             # options, we compute the position path variable using
             # sinusoids and the orientation variable via splines.
-            t  = (self.t - 3.0)
             t1 = (self.t - 3.0) % 8.0
     
-            (theta_COM, thetadot_COM) = goto(t, 8.0, 0.0, 4*pi)
-            (theta_left_COM, thetadot_left_COM) = goto(t, 8.0, 0.0, 4*pi)
+            (theta_COM, thetadot_COM) = goto(t1, 8.0, 0.0, 4*pi)
+            (theta_left_COM, thetadot_left_COM) = goto(t1, 8.0, 0.0, 4*pi)
 
-            # Use the path variables to compute the trajectory.
+            # Use the path variables to compute the primary COM trajectory.
             r = self.radius_COM
             pd_COM = self.pcenter_COM[:2] + np.array([r*cos(theta_COM), r*sin(theta_COM)])
             vd_COM = np.array([-r*sin(theta_COM), r*cos(theta_COM)]) * thetadot_COM
 
+            # calculate the secondary hand trajectory
             pd_left_COM = self.pcenter_left_COM
             vd_left_COM = np.zeros(3)
             Rd_left_COM = np.eye(3)
             wd_left_COM = np.zeros(3)
 
-
-        # calculate and store values for next cycle
+        # INVERSE KINEMATICS
+        # use fkin on qc from last cycle, then calculate errors based on stored desired tasks
         self.chain.update_fkin_variables(self.prev_qc)
 
+        # compute the reference task velocity for the overall center of mass (primary task)
         pc_COM, Jv_COM = self.chain.fkin_overall_COM_base(self.baseframe)
         Jv_COM = Jv_COM[:-1, :]
         pc_COM = pc_COM[:-1]
-        pc_left_COM, R_left_COM, Jv_left_COM, Jw_left_COM = self.chain.fkin_tip_COM_base("left_rubber_hand", self.baseframe)
-        J_left_COM = np.concatenate([Jv_left_COM, Jw_left_COM])
-
         e_COM = self.prev_pd_COM - pc_COM
-        e_left_COM = np.concatenate([self.prev_pd_left_COM - pc_left_COM, eR(Rd_left_COM, R_left_COM)])
-        
-        # COMPUTE THE INVERSE KINEMATICS FOR THE CENTER OF MASS
-
-        # do inverse kinematics
         xrdot_COM = vd_COM + self.lam * (e_COM)
         
-        xrdot_left_COM = np.concatenate([vd_left_COM, wd_left_COM]) + self.lam_l * (e_left_COM)
-        qcdot_left_COM = np.linalg.pinv(J_left_COM) @ xrdot_left_COM
-        
-        Jv_COM_Weighted_Inv = self.W_COM @ np.linalg.pinv(Jv_COM @ self.W_COM)
+        # compute the reference task velocity for the hands (secondary task)
+        pc_left_COM, R_left_COM, Jv_left_COM, Jw_left_COM = self.chain.fkin_tip_COM_base(self.secondary_frame, self.baseframe)
+        J_left_COM = np.concatenate([Jv_left_COM, Jw_left_COM])
+        e_left_COM = np.concatenate([self.prev_pd_left_COM - pc_left_COM, eR(Rd_left_COM, R_left_COM)]) #TODO, use last cycle's Rd, not this cycles
+        xrdot_left_COM = np.concatenate([vd_left_COM, wd_left_COM]) + self.lam_l * (e_left_COM)  
+
+        # Combine the tasks and calculate joint velocities with inverse kinematics (using the appropriate Jacobian inverses)
+        # Based on GeneralizedInverse handout section 3
+        Jv_COM_Weighted_Inv = self.W_COM @ np.linalg.pinv(Jv_COM @ self.W_COM) # Weighted inverse of primary
+        # qcdot_left_COM = np.linalg.pinv(J_left_COM) @ xrdot_left_COM # naive qdot for secondary task that didn't work well
+        # Daniel Nov 11 class notes to calculate the optimal qdot for secondary
         J_left_COMstar = J_left_COM @ (np.eye(self.dofs) - Jv_COM_Weighted_Inv @ Jv_COM)
-        qcdot_left_COM = np.linalg.pinv(J_left_COMstar) @ (xrdot_left_COM - J_left_COM @ Jv_COM_Weighted_Inv @ xrdot_COM)
-
-
+        qcdot_left_COM = np.linalg.pinv(J_left_COMstar) @ (xrdot_left_COM - J_left_COM @ Jv_COM_Weighted_Inv @ xrdot_COM) 
         qcdot = Jv_COM_Weighted_Inv @ (xrdot_COM - Jv_COM @ qcdot_left_COM) + qcdot_left_COM
+        # TODO maybe have the code be more readable but less efficient by using the factored version of equations
+
+        # Calculate joint positions through numerical integration of joint velocities
         qc = self.prev_qc + self.dt * qcdot
 
+        # Store joint position and desired tasks for next cycle
         self.prev_qc = qc
         self.prev_pd_COM = pd_COM
         self.prev_pd_left_COM = pd_left_COM
 
+        # Arbitrary outputs for publishers
         Rd = np.eye(3)
         pd = np.concatenate([pd_COM, [0]])
         vd = np.concatenate([vd_COM, [0]])
         wd = np.zeros(3)
-
-        # Implementation of 6-vector inverse kinematics that involves rotation
-        # Does not apply to the COM above because only position of COM is defined
-        # ptip, rtip, Jv, Jw = self.chain.fkin(qclast);
-        # J = np.vstack((Jv, Jw));
-        # v6d = np.concatenate((vd, wd)); # full state desired
-        # # qcdot = np.linalg.pinv(J) @ (v6d + self.lam * (elast)) # unweighted standard moore penrose pseudoinverse
-        # qcdot = self.W @ np.linalg.pinv(J @ self.W) @ (v6d + self.lam * (elast)) # weighted inverse
-
-        # qc = qclast + self.dt * qcdot
-        # ptipc, rtipc, _, _ = self.chain.fkin(qc)
-        # e = np.concatenate((pd - ptipc, eR(Rd, rtipc)));
-
-        # self.qc = qc
-        # self.e = e
-
 
         ##############################################################
         # Finish by publishing the data (joint and task commands).

@@ -433,9 +433,6 @@ class KinematicChain():
         """
 
         p_tip_COM, R_tip_COM, Jv_tip_COM, Jw_tip_COM = self.fkin_single_link_COM_root(tip_link)
-        #make up arbitrary R and Jw, as they don't apply to COM
-        # R = np.eye(3)
-        # Jw = np.zeros((3, self.dofs))
 
         #change to baseframe
         (p_tip_COM_wrt_base, 

@@ -303,7 +303,7 @@ Visualization Manager:
         left_knee_link:
           Value: false
         left_rubber_hand:
-          Value: false
+          Value: true
         left_shoulder_pitch_link:
           Value: false
         left_shoulder_roll_link:
@@ -339,7 +339,7 @@ Visualization Manager:
         right_knee_link:
           Value: false
         right_rubber_hand:
-          Value: false
+          Value: true
         right_shoulder_pitch_link:
           Value: false
         right_shoulder_roll_link:
@@ -482,10 +482,10 @@ Visualization Manager:
       Invert Z Axis: false
       Name: Current View
       Near Clip Distance: 0.009999999776482582
-      Pitch: 0.5147970914840698
+      Pitch: 0.6547969579696655
       Target Frame: <Fixed Frame>
       Value: Orbit (rviz)
-      Yaw: 5.903583526611328
+      Yaw: 5.878575325012207
     Saved: ~
 Window Geometry:
   Displays:
@@ -503,5 +503,5 @@ Window Geometry:
   Views:
     collapsed: false
   Width: 1200
-  X: 972
-  Y: 295
+  X: 331
+  Y: 346
