@@ -88,8 +88,8 @@ class TrajectoryNode(Node):
         self.pstart_left_COM = self.pcenter_left_COM + np.array([self.radius_left_COM, 0.0, 0.0])
 
         # Define constants needed for inverse kinematics
-        self.lam = 20       # lambda to calculate xr for primary COM task
-        self.lam_l = 20     # lambda to calculate xr for secondary COM task
+        self.lam_primary = 20       # lambda to calculate xr for primary COM task
+        self.lam_secondary = 20     # lambda to calculate xr for secondary COM task
         w_COM = np.ones(29)
         # w[0:12] = 25.0 # weight legs so they don't go as crazy
         self.W_COM = np.diag(1 / np.sqrt(w_COM))
@@ -189,14 +189,20 @@ class TrajectoryNode(Node):
         Jv_COM = Jv_COM[:-1, :]
         pc_COM = pc_COM[:-1]
         e_COM = self.prev_pd_COM - pc_COM
-        xrdot_COM = vd_COM + self.lam * (e_COM)
+        xrdot_COM = vd_COM + self.lam_primary * (e_COM)
         
         # compute the reference task velocity for the hands (secondary task)
-        J_left_COM, xrdot_left_COM = self.tip_COM_6DoF_fkin(self.secondary_frame,
+        # J_left_COM, xrdot_left_COM = self.tip_COM_6DoF_fkin(self.secondary_frame,
+        #                                                     self.prev_pd_left_COM,
+        #                                                     self.prev_Rd_left_COM,
+        #                                                     vd_left_COM,
+        #                                                     wd_left_COM)
+
+        J_left_COM, xrdot_left_COM = self.tip_COM_5DoF_fkin(self.secondary_frame,
                                                             self.prev_pd_left_COM,
-                                                            self.prev_Rd_left_COM,
+                                                            np.array([0, 0, -1]),
                                                             vd_left_COM,
-                                                            wd_left_COM)
+                                                            np.array([0, 0, 0]))
 
         # Combine the tasks and calculate joint velocities with inverse kinematics (using the appropriate Jacobian inverses)
         # Based on GeneralizedInverse handout section 3
@@ -252,11 +258,40 @@ class TrajectoryNode(Node):
         """
         # compute the reference task velocity for the hands (secondary task)
         pc_tip_COM, Rc_tip_COM, Jv_tip_COM, Jw_tip_COM = self.chain.fkin_tip_COM_base(tipframe, self.baseframe)
-        J_tip_COM = np.concatenate([Jv_tip_COM, Jw_tip_COM])
+        J_tip_COM = np.vstack([Jv_tip_COM, Jw_tip_COM])
         ep_tip_COM = prev_pd_tip_COM - pc_tip_COM
         eR_tip_COM = eR(prev_Rd_tip_COM, Rc_tip_COM)
         e_tip_COM = np.concatenate([ep_tip_COM, eR_tip_COM])
-        xrdot_tip_COM = np.concatenate([vd_tip_COM, wd_tip_COM]) + self.lam_l * (e_tip_COM) 
+        xrdot_tip_COM = np.concatenate([vd_tip_COM, wd_tip_COM]) + self.lam_secondary * (e_tip_COM) 
+
+        return J_tip_COM, xrdot_tip_COM
+
+    def tip_COM_5DoF_fkin(self, tipframe, prev_pd_tip_COM, prev_nd_tip_COM, vd_tip_COM, wd_tip_COM):
+        """ For a given tip frame's COM, its previous desired position and y axis normal vector (which points out the 
+        back of the palm for the 29dof robot hands), and its current desired linear and angular velocity, computes and
+        returns the 5 task Jacobian and the 5 task reference velocity.
+        The orientation task only has 2 dimensions because it only has to set the position of the normal vector.
+        See Dec 02 notes in shared notability file for derivation
+        Can be used for both the left and right hand.
+        """
+        pc_tip_COM, Rc_tip_COM, Jv_tip_COM, Jw_tip_COM = self.chain.fkin_tip_COM_base(tipframe, self.baseframe)
+        A = np.array([[1, 0, 0],
+                      [0, 0, 1]]) @ Rc_tip_COM.T
+
+        # Jacobian
+        J_tip_COM = np.vstack([Jv_tip_COM, A @ Jw_tip_COM]) # see notability for neccesity of A
+
+        # translation calculated as usual
+        ep_tip_COM = prev_pd_tip_COM - pc_tip_COM
+        vr_tip_COM = vd_tip_COM + self.lam_secondary * ep_tip_COM
+
+        # orientation error calculated with cross product
+        nc = Rc_tip_COM[:, 1] # y unit vector (the thing that needs to be pointed in the desired direction)
+        en_tip_COM = np.cross(nc, prev_nd_tip_COM) #error of normal vector, not rotation matrix
+        wr_tip_COM = wd_tip_COM + self.lam_secondary * en_tip_COM
+
+        # vertically stack
+        xrdot_tip_COM = np.concatenate([vr_tip_COM, A @ wr_tip_COM]) # see notability for neccesity of A
 
         return J_tip_COM, xrdot_tip_COM
 
