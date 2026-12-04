@@ -223,11 +223,14 @@ class KinematicChain():
         At the joint position q, gives the position of the COM of the whole robot wrt rootframe, and
         gives the translational velocity Jacobian matrix (3 rows) which encodes how the COM of the whole
         robot moves (wrt rootframe) with joint velocity.
+        Saves each link's COM's position and Jacobian in a dictionary for the sake of the
+        link_repulsion_joint_torques method
         """
         total_mass = 0.0
         p_COM_weighted_sum = np.zeros(3) # the weighted sum of every COM, wrt rootframe
         Jv_COM_weighted_sum = np.zeros((3, self.dofs)) #3 x 29
-               
+
+        self.link_COM_fkin_data = {}       
         for name, link in self.links.items():
             total_mass += link['mass']
             p_COM, _, Jv_COM, _ = self.fkin_single_link_COM_root(name)
@@ -299,4 +302,11 @@ class KinematicChain():
          Jv_tip_COM_wrt_base,
          Jw_tip_COM_wrt_base) = self.change_of_base_frame(p_tip_COM, R_tip_COM, Jv_tip_COM, Jw_tip_COM, base_frame)
         return p_tip_COM_wrt_base, R_tip_COM_wrt_base, Jv_tip_COM_wrt_base, Jw_tip_COM_wrt_base
+
+    def link_repulsion_joint_torques(self, k):
+        """Must call fkin_overall_COM_base (which in turn calls fkin_overall_COM_root, which saves all the link COM
+        positions and Jacobians needed in this method) before using this method.
+        Returns the torque that would be felt at each joint if the center of mass of each link repelled each other
+        with a k/r^2 force. 
+        """
 
