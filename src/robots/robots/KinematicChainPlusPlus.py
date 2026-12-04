@@ -223,14 +223,11 @@ class KinematicChain():
         At the joint position q, gives the position of the COM of the whole robot wrt rootframe, and
         gives the translational velocity Jacobian matrix (3 rows) which encodes how the COM of the whole
         robot moves (wrt rootframe) with joint velocity.
-        Saves each link's COM's position and Jacobian in a dictionary for the sake of the
-        link_repulsion_joint_torques method
         """
         total_mass = 0.0
         p_COM_weighted_sum = np.zeros(3) # the weighted sum of every COM, wrt rootframe
         Jv_COM_weighted_sum = np.zeros((3, self.dofs)) #3 x 29
-
-        self.link_COM_fkin_data = {}       
+     
         for name, link in self.links.items():
             total_mass += link['mass']
             p_COM, _, Jv_COM, _ = self.fkin_single_link_COM_root(name)
@@ -304,9 +301,31 @@ class KinematicChain():
         return p_tip_COM_wrt_base, R_tip_COM_wrt_base, Jv_tip_COM_wrt_base, Jw_tip_COM_wrt_base
 
     def link_repulsion_joint_torques(self, k):
-        """Must call fkin_overall_COM_base (which in turn calls fkin_overall_COM_root, which saves all the link COM
-        positions and Jacobians needed in this method) before using this method.
-        Returns the torque that would be felt at each joint if the center of mass of each link repelled each other
-        with a k/r^2 force. 
+        """Returns the torque that would be felt at each joint if the center of mass of each link repelled each other
+        with a k/r force. 
         """
+        
+        # Loop through links and save position and Jacobian
+        # I acknowledge this is a second loop through fkin_single_link_COM_root (it's already done once in fkin_overall_COM_root),
+        # But I did this to not have to mess with storing the data or passing the data back and forth
+        link_COM_fkin_data = {}
+        for name, link in self.links.items():
+            p_COM, _, Jv_COM, _ = self.fkin_single_link_COM_root(name)
+            link_COM_fkin_data[name] = {"p": p_COM, "J": Jv_COM}
+
+        # Loop through links and calculate the repulsion force due to all other links, then add to total joint torque
+        total_joint_torque = np.zeros(self.dofs)
+        for name1, fkin_data1 in link_COM_fkin_data.items():
+            force_at_link = np.zeros(3)
+            for name2, fkin_data2 in link_COM_fkin_data.items():
+                if name2 != name1:
+                    v = fkin_data1["p"] - fkin_data2["p"]
+                    vmag = np.linalg.norm(v)
+                    if vmag > 1e-3:
+                        vnorm = v / vmag
+                        force_at_link += k * vnorm / vmag
+            joint_torque_contribution = fkin_data1["J"].T @ force_at_link # Nov 18 lecture on dynamics
+            total_joint_torque += joint_torque_contribution
+
+        return joint_torque_contribution
 

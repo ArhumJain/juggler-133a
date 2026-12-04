@@ -93,7 +93,8 @@ class TrajectoryNode(Node):
         self.lam_primary = 20       # lambda to calculate xr for primary COM task
         self.lam_secondary = 20     # lambda to calculate xr for secondary COM task
         self.qgoal = self.q0_COM    # tertiary task joint position goal
-        self.lam_tertiary = 5     # effort of returning joints to goal position
+        self.lam_tertiary = 5       # effort of returning joints to goal position
+        self.k_tertiary = 0.7         # strength of link repulsion
         w_COM = np.ones(29)
         # w[0:12] = 25.0 # weight legs so they don't go as crazy
         self.W_COM = np.diag(1 / np.sqrt(w_COM))
@@ -235,7 +236,10 @@ class TrajectoryNode(Node):
         qcdot_primary_secondary = qcdot_COM + (np.eye(self.dofs) - Jv_COM_Weighted_Inv @ Jv_COM) @ qcdot_hands
 
         # including the desired joint velocity for the tertiary task (nov 13 lecture)
-        qcdot_tertiary = self.lam_tertiary * (self.qgoal - self.prev_qc)
+        qcdot_joint_goal = self.lam_tertiary * (self.qgoal - self.prev_qc)
+        qcdot_link_repulsion = self.chain.link_repulsion_joint_torques(self.k_tertiary)
+        qcdot_tertiary = qcdot_joint_goal + qcdot_link_repulsion
+        # qcdot_tertiary = qcdot_link_repulsion
         J_primary_secondary = np.vstack([Jv_COM, J_hands])
         J_ps_inv = np.linalg.pinv(J_primary_secondary)
         qcdot = qcdot_primary_secondary + (np.eye(self.dofs) - J_ps_inv @ J_primary_secondary) @ qcdot_tertiary
