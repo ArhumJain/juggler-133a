@@ -115,6 +115,7 @@ class TrajectoryNode(Node):
                        (1.0, 0.5, 0.0), (0.7, 0.3, 1.0), (0.2, 0.9, 0.9), (1.0, 1.0, 1.0)]
 
         # Define constants needed for inverse kinematics
+        self.gamma = 0.05           # gamma for explict SVD based damped inverse
         self.lam_primary = 20       # lambda to calculate xr for primary COM task
         self.lam_secondary = 20     # lambda to calculate xr for secondary COM task
         self.qgoal = self.q0_COM    # tertiary task joint position goal
@@ -282,18 +283,20 @@ class TrajectoryNode(Node):
 
         # Combine the tasks and calculate joint velocities with inverse kinematics for primary and secondary tasks,
         # using the appropriate Jacobian inverses based on GeneralizedInverse handout section 3
-        Jv_COM_Weighted_Inv = self.W_COM @ np.linalg.pinv(Jv_COM @ self.W_COM) # Weighted inverse of primary
-        qcdot_COM = Jv_COM_Weighted_Inv @ xrdot_COM
+        Jv_COM_inv = self.SVD_inverse(Jv_COM, self.gamma)
+        qcdot_COM = Jv_COM_inv @ xrdot_COM
+        
         # Daniel Nov 11 class notes to calculate the optimal qdot for secondary
-        J_handsstar = J_hands @ (np.eye(self.dofs) - Jv_COM_Weighted_Inv @ Jv_COM)
-        qcdot_hands = self.W_hands @ np.linalg.pinv(J_handsstar @ self.W_hands) @ (xrdot_hands - J_hands @ Jv_COM_Weighted_Inv @ xrdot_COM)
+        J_handsstar = J_hands @ (np.eye(self.dofs) - Jv_COM_inv @ Jv_COM)
+        qcdot_hands = self.W_hands @ self.SVD_inverse(J_handsstar @ self.W_hands, self.gamma) @ (xrdot_hands - J_hands @ Jv_COM_inv @ xrdot_COM)
+
         # Using the less efficient but more readable version of the equation
-        qcdot_primary_secondary = qcdot_COM + (np.eye(self.dofs) - Jv_COM_Weighted_Inv @ Jv_COM) @ qcdot_hands
+        qcdot_primary_secondary = qcdot_COM + (np.eye(self.dofs) - Jv_COM_inv @ Jv_COM) @ qcdot_hands
 
         # including the desired joint velocity for the tertiary task (nov 13 lecture)
         qcdot_tertiary = self.lam_tertiary * (self.qgoal - self.prev_qc)
         J_primary_secondary = np.vstack([Jv_COM, J_hands])
-        J_ps_inv = np.linalg.pinv(J_primary_secondary)
+        J_ps_inv = self.SVD_inverse(J_primary_secondary, self.gamma)
         qcdot = qcdot_primary_secondary + (np.eye(self.dofs) - J_ps_inv @ J_primary_secondary) @ qcdot_tertiary
 
         # Calculate joint positions through numerical integration of joint velocities
@@ -418,6 +421,24 @@ class TrajectoryNode(Node):
         xrdot_tip_COM = np.concatenate([vr_tip_COM, A @ wr_tip_COM]) # see notability for neccesity of A
 
         return J_tip_COM, xrdot_tip_COM
+
+    def SVD_inverse(self, J, gamma):
+        """Returns the inverse of J which is safe around singularities. Damping done explicitly with SVD, ensuring 
+        accuracy for tasks not near singularities"""
+        U, S, VT = np.linalg.svd(J, full_matrices=False)
+        n = len(S)
+        S_SVDinv = np.zeros(n)
+        for i in range(n):
+            if S[i] > gamma:
+                S_SVDinv[i] = 1/S[i]
+            elif S[i] > gamma/3:
+                S_SVDinv[i] = S[i]**3/gamma**4
+            else:
+                S[i] = 0
+
+        J_SVDinv = VT.T @ np.diag(S_SVDinv) @ U.T
+        return J_SVDinv
+
 
 #
 #  Main Code
