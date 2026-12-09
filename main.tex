@@ -1,0 +1,781 @@
+% Daedalus2 paper for the 49th AAS GNC Conference (Feb 2027). Venue, deadlines,
+% 20-page limit, class-file provenance, and conventions are all in CLAUDE.md.
+% Class options: paper (conference) / submit (double-spaced JAS) / 10-11-12pt;
+% add `nopagenum` for the camera-ready PDF.
+\documentclass[paper,11pt]{AAS}
+%\documentclass[paper,10pt]{AAS}   % page-limit escape hatch: 10pt is sanctioned for long papers
+%\documentclass[submit]{AAS}       % double-spaced, for a JAS journal submission
+
+\usepackage[T1]{fontenc} % proper rendering of accented characters in author names
+\usepackage{bm}
+\usepackage{amsmath}
+\usepackage{arydshln}
+\newcommand{\inframe}[2]{{}^{#2}\!\vert{#1}}
+\newcommand{\taskstack}[2]{\left[\begin{array}{c}#1\\ \hdashline #2\end{array}\right]}
+\usepackage{amssymb}     % \checkmark, used in Table~\ref{tab:testbed-capabilities}
+\usepackage[hidelinks, pdfstartview=FitV]{hyperref} % links live but invisible, per proceedings look
+\usepackage{overcite}    % AAS house style: superscript numeric citations
+% Do not load xcolor --- it clashes with the class's color. AAS.cls already
+% loads graphicx, times, color, setspace, fancyhdr, tabls, indentfirst.
+\usepackage{subcaption}
+\usepackage{etoolbox}    % \patchcmd, used in the conformance overrides below
+% TODO: replace the paper number once AAS assigns one; it prints on page 1.
+% \PaperNumber{27-XXX}
+
+% AAS v2.0.9 conformance overrides. AAS.cls here is v1.2; the authoritative
+% spec is the Word template resources/AAS_templatev2_0_9.pdf. Where they
+% disagree, v2.0.9 wins and is corrected below. Provenance and full rationale
+% are in CLAUDE.md; leave these overrides in place.
+\makeatletter
+
+% Physical dimensions: 1.25in symmetric side margins, 0.75in top, 6x8.75in text.
+\setlength{\oddsidemargin}{0.25in}   % 1in + 0.25in = 1.25in left
+\setlength{\evensidemargin}{0.25in}
+\setlength{\topmargin}{-0.4in}       % 1in - 0.4 + 0.05 + 0.1 = 0.75in top
+\setlength{\textwidth}{6in}
+\setlength{\textheight}{8.75in}
+
+% Paper number: spec prints it as "(Preprint) AAS XX-XXX"; v1.2 omits "(Preprint)".
+% \patchcmd{\@maketitle}{AAS~\AA@papernumber}{(Preprint)~AAS~\AA@papernumber}{}%
+%   {\PackageWarning{main}{Could not add (Preprint) to the paper number}}
+\patchcmd{\@maketitle}{AAS~\AA@papernumber}{}{}%
+  {\PackageWarning{main}{Could not remove the paper number}}
+  
+% Title starts 1in below the top margin (spec); v1.2 sets it ~0.4in higher.
+\patchcmd{\@maketitle}{\\[25pt]}{\\[54pt]}{}%
+  {\PackageWarning{main}{Could not lower the title}}
+
+% Author marks: v1.2 \rlap's them, so they overprint the comma that follows.
+% Called at the start of \author{}, inside \maketitle's group; marks then sit
+% after the comma as in the spec ("Doe,* Jane Roe,\textdagger{} and ...").
+\newcommand{\authormarks}{\def\@makefnmark{\hbox{\@textsuperscript{\normalfont\@thefnmark}}}}
+
+% Abstract: 4.5in column, 10pt serif, single-spaced, justified, no heading or indent.
+\renewenvironment{abstract}%
+  {\list{}{\leftmargin=0.75in \rightmargin=0.75in \itemindent=0pt
+     \listparindent=0pt \parsep=0pt}%
+   \item\relax\rmfamily\fontsize{10}{12}\selectfont\ignorespaces}%
+  {\endlist}
+
+% Page numbers centred about 0.75in above the page bottom (spec).
+\setlength{\footskip}{0.72in}
+
+% Paragraph indent: spec wants 0.2in.
+\setlength{\parindent}{0.2in}
+
+% Captions: bold 10pt serif, rendered "Figure 1. Caption", centred.
+\long\def\@makecaption#1#2{%
+  \vskip\abovecaptionskip
+  \sbox\@tempboxa{\rmfamily\bfseries\fontsize{10}{12}\selectfont #1. #2}%
+  \ifdim \wd\@tempboxa >\hsize
+    {\rmfamily\bfseries\fontsize{10}{12}\selectfont #1. #2\par}%
+  \else
+    \global\@minipagefalse
+    \hb@xt@\hsize{\hfil\box\@tempboxa\hfil}%
+  \fi
+  \vskip\belowcaptionskip}
+\def\fnum@figure{\figurename\nobreakspace\thefigure}
+\def\fnum@table{\tablename\nobreakspace\thetable}
+
+% Footnotes: 9pt serif (spec).
+\long\def\@makefntext#1{\parindent 1em\noindent
+  \rmfamily\fontsize{9}{11}\selectfont
+  \hb@xt@1.8em{\hss\@textsuperscript{\normalfont\@thefnmark}}#1}
+\makeatother
+
+% Author-affiliation footnotes set the 9pt serif explicitly: the class redefines
+% \@makefntext inside \maketitle's own group, so the override above can't reach
+% them (a \patchcmd against \maketitle was tried and would not take).
+\newcommand{\affil}[1]{\thanks{\rmfamily\fontsize{9}{11}\selectfont #1}}
+
+% Relax spacing on lines carrying long unbreakable \texttt{} identifiers.
+\setlength{\emergencystretch}{1em}
+
+% Section numbering stays off (AAS style), so section/appendix cross-refs use
+% \nameref; bare \ref prints nothing for them.
+
+% --- Placeholder helper macros (remove once real content/figures/data are in) ---
+\newcommand{\TODO}[1]{\textcolor{red}{\textbf{[TODO: #1]}}}
+\newcommand{\placeholderfigure}[2]{%
+\begin{figure}[h]
+\centering
+\fbox{\rule{0pt}{5cm}\rule{0.7\linewidth}{0pt}}
+\caption{\TODO{#2}}
+\label{#1}
+\end{figure}}
+
+\title{Joker the Juggler}
+
+% Author format: Name\affil{title, department, affiliation, address.}. Shared
+% affiliations reuse \footnotemark[n], where n = order the \affil commands are
+% ISSUED (not author order) --- reorder authors and every index must be rechecked.
+% See CLAUDE.md for conventions and open decisions on this block.
+% Issued affil indices (Jain reuses [4], Qu reuses [1]):
+%   [1] Undergraduate, Mechanical and Civil Engineering    (Di Carlo)
+%   [2] PhD Student, Computing and Mathematical Sciences    (Brenes)
+%   [3] Undergraduate, Computing and Mathematical Sciences  (Punpeng)
+%   [4] Undergraduate, Electrical Engineering               (Wrolstad)
+%   [5] PhD Candidate, Aerospace                            (Caldwell)
+%   [6] Hans W. Liepmann Professor                          (Gharib)
+\author{\authormarks
+  Arhum Jain, Phoom Punpeng, Daniel Wareham
+}
+
+\begin{document}
+
+\maketitle
+
+
+\section{Inverse Kinematics}
+
+The controller commands a joint velocity \(\dot q\in\mathbb R^{29}\) to track
+the horizontal center of mass, place and orient the two hands, and draw the
+joints toward a neutral posture. All vectors are columns. The notation
+\(\inframe{a}{B}\) gives the components of a spatial quantity in the right
+foot base frame \(B\). For a Jacobian, the bar identifies the frame of its
+output velocity. Joint coordinates use the same joint order throughout.
+
+\subsection{Primary task: horizontal center of mass}
+
+Let \(\inframe{p_C}{B}\in\mathbb R^3\) be the whole-body center-of-mass
+position and let \(\inframe{J_{v,C}}{B}\in\mathbb R^{3\times29}\) map
+joint rates to its velocity. The horizontal task selects the first two components in right foot base
+coordinates using
+\begin{equation}
+ P=\begin{bmatrix}1&0&0\\0&1&0\end{bmatrix}\in\mathbb R^{2\times3}.
+\end{equation}
+Multiplying by \(P\) gives the horizontal position and the two corresponding
+Jacobian rows,
+\begin{align}
+ \inframe{x_p}{B}&=P\,\inframe{p_C}{B}\in\mathbb R^2,\\
+ J_p&=P\,\inframe{J_{v,C}}{B}\in\mathbb R^{2\times29}.
+\end{align}
+Thus the controller leaves center-of-mass height free. The desired horizontal
+position \(\inframe{x_{d,p}}{B}\), feedforward velocity \(\inframe{v_{d,p}}{B}\),
+and reference velocity each have two components,
+\begin{equation}
+ \inframe{\dot x_{r,p}}{B}(t)=\inframe{v_{d,p}}{B}(t)
+ +\lambda_p(\inframe{x_{d,p}}{B}(t-\Delta t)-\inframe{x_p}{B}(t-\Delta t)),
+ \qquad \lambda_p=20\,\mathrm{s}^{-1}.
+\end{equation}
+For both center-of-mass and hand feedback, the controller evaluates the
+kinematics at the previous joint command and uses desired positions and
+directions from that sample. Feedforward rates come from the current sample.
+
+\subsection{Secondary task: hand position and palm direction}
+
+For hand \(h\in\{L,R\}\), the controller tracks the position of the hand
+link's center of mass and the direction of its local \(y\)-axis. Let
+\(\inframe{R_h}{B}\in\mathbb R^{3\times3}\) map hand
+coordinates into right foot base coordinates. Its second column is the unit palm
+direction \(\inframe{n_h}{B}=\inframe{R_h}{B}(0,1,0)^T\in\mathbb R^3\).
+Pointing has two independent coordinates because rotation about this axis
+leaves the palm direction fixed.
+
+The current and desired hand positions, palm directions, direction derivatives,
+and linear and angular velocities below are all three-component vectors.
+For a desired unit direction, \(\inframe{\dot n_{d,h}}{B}
+=\inframe{\omega_{d,h}}{B}\times\inframe{n_{d,h}}{B}\).
+Taking the cross product on the left with the desired direction and choosing
+zero spin about that direction gives the feedforward angular velocity.
+The reference rates add feedback with scalar gain \(\lambda_s=20\,\mathrm{s}^{-1}\),
+\begin{align}
+ \inframe{\omega_{d,h}}{B}&=\inframe{n_{d,h}}{B}\times\inframe{\dot n_{d,h}}{B},\\
+ \inframe{\omega_{r,h}}{B}(t)&=\inframe{\omega_{d,h}}{B}(t)
+ +\lambda_s(\inframe{n_h}{B}(t-\Delta t)\times\inframe{n_{d,h}}{B}(t-\Delta t)),\\
+ \inframe{v_{r,h}}{B}(t)&=\inframe{v_{d,h}}{B}(t)
+ +\lambda_s(\inframe{p_{d,h}}{B}(t-\Delta t)-\inframe{p_h}{B}(t-\Delta t)).
+\end{align}
+The angular feedback axis turns the current normal toward the desired normal,
+with magnitude proportional to the sine of the angle between them.
+
+For the right hand, take the desired palm-up orientation reached by a
+\(+90^\circ\) rotation about the base \(x\)-axis from aligned axes.
+The local \(y\)-axis then points along base \(+z\), and the local
+\(z\)-axis points along base \(-y\). At this orientation the map from base
+angular velocity to the two hand components is
+\begin{equation}
+ \inframe{R_R}{B}=\begin{bmatrix}1&0&0\\0&0&-1\\0&1&0\end{bmatrix},
+ \qquad
+ A_R=\begin{bmatrix}1&0&0\\0&0&1\end{bmatrix}
+ (\inframe{R_R}{B})^T
+ =\begin{bmatrix}1&0&0\\0&-1&0\end{bmatrix}.
+\end{equation}
+Thus a base angular velocity \((a,b,c)^T\) contributes \((a,-b)^T\) to
+the right-hand pointing task in this pose. During motion the controller
+forms \(A_h\in\mathbb R^{2\times3}\) from the first and third rows of the
+current base-to-hand rotation. The left hand uses the same construction
+with the desired direction flipped. Its local \(y\)-axis turns toward base
+\(-z\). For the corresponding \(-90^\circ\) rotation, the retained
+components are \((a,b)^T\).
+
+The translational and angular Jacobians \(\inframe{J_{v,h}}{B}\) and
+\(\inframe{J_{\omega,h}}{B}\) are each \(3\times29\). Each hand task stacks
+three right foot base translation rows over two hand-frame pointing rows,
+\begin{equation}
+ J_h=\taskstack{\inframe{J_{v,h}}{B}}{A_h\inframe{J_{\omega,h}}{B}}
+ \in\mathbb R^{5\times29},\qquad
+ \dot x_{r,h}=\taskstack{\inframe{v_{r,h}}{B}}{A_h\inframe{\omega_{r,h}}{B}}
+ \in\mathbb R^5 .
+\end{equation}
+The two hands share one ten-component task, with the left hand first,
+\begin{equation}
+ J_s=\taskstack{J_L}{J_R}\in\mathbb R^{10\times29},\qquad
+ \dot x_{r,s}=\taskstack{\dot x_{r,L}}{\dot x_{r,R}}\in\mathbb R^{10}.
+\end{equation}
+
+\subsection{Tertiary task: neutral joint posture}
+
+The neutral joint configuration is \(q_0=0_{29}\). At time \(t\), the
+previous joint command \(q_c(t-\Delta t)\in\mathbb R^{29}\) gives a posture error
+with one entry per joint. The corresponding desired joint velocity is
+\begin{equation}
+ \dot q_t(t)=\lambda_t(q_0-q_c(t-\Delta t))\in\mathbb R^{29},
+ \qquad \lambda_t=5\,\mathrm{s}^{-1}.
+\end{equation}
+Each component requests a return rate proportional to that joint's angular
+displacement from neutral.
+
+\subsection{Damped inverse}
+
+For a Jacobian \(J\in\mathbb R^{m\times29}\), the thin singular value
+decomposition is \(J=USV^T\), where \(U,S\in\mathbb R^{m\times m}\) and
+\(V\in\mathbb R^{29\times m}\). Here \(m=2,10,12\) for the primary,
+effective hand, and combined Jacobians, respectively. Each diagonal entry
+\(s_i\) of \(S\) receives a scalar inverse gain \(g(s_i)\),
+yielding \(J^{\dagger}\in\mathbb R^{29\times m}\).
+\begin{equation}
+ J^{\dagger}=V\,\operatorname{diag}\bigl(g(s_i)\bigr)U^T,\qquad
+ g(s)=
+ \begin{cases}
+  1/s, & s>\gamma,\\
+  s^3/\gamma^4, & \gamma/3<s\leq\gamma,\\
+  0, & 0\leq s\leq\gamma/3,
+ \end{cases}
+ \qquad \gamma=0.05 .
+\end{equation}
+The reciprocal recovers the requested velocity component in well-conditioned
+directions. As a singular value falls below \(\gamma\), its inverse gain
+decreases cubically and is set to zero at the lower cutoff. This bounds the
+gain by \(1/\gamma=20\), limiting the joint speeds requested in response to
+task velocities near a singularity.
+
+\subsection{Task priority}
+
+We first solve for the center-of-mass motion, then compute how much hand
+velocity that motion already produces.
+\begin{align}
+ \dot q_p &= J_p^{\dagger}\inframe{\dot x_{r,p}}{B}, & N_p &= I_{29}-J_p^{\dagger}J_p,\\
+ J_s^* &= J_sN_p, &
+ \dot q_{ps} &= \dot q_p+
+ N_p(J_s^*)^{\dagger}\bigl(\dot{x}_{r,s}-J_s\dot q_p\bigr).
+\end{align}
+The joint velocities \(\dot q_p,\dot q_{ps},\dot q_c\) each have 29 entries.
+The identity \(I_{29}\) and the filters \(N_p,N_{ps}\) are \(29\times29\).
+The difference in parentheses is the hand velocity still required after the
+primary motion. The effective Jacobian \(J_s^*\in\mathbb R^{10\times29}\) describes how much of this
+residual can be supplied through \(N_p\).
+
+Finally, we use the combined Jacobian to filter a joint velocity directed
+toward the neutral posture and integrate the resulting command.
+\begin{align}
+ J_{ps} &= \taskstack{J_p}{J_s}\in\mathbb{R}^{12\times29},
+ & N_{ps} &= I_{29}-J_{ps}^{\dagger}J_{ps},\\
+ \dot q_c &= \dot q_{ps}+N_{ps}\dot q_t,
+ & q_c(t) &= q_c(t-\Delta t)+\Delta t\,\dot q_c(t),
+\end{align}
+with \(\Delta t=0.01\,\mathrm{s}\), and
+\(q_c(0)=q_0\). For an exactly inverted singular direction the corresponding
+factor in \(I-J^{\dagger}J\) is zero, so lower-priority motion cannot disturb that
+component. A true null direction passes through with gain one. In damped
+directions the factor is \(1-s g(s)\), so lower-priority motion
+can affect higher-priority tracking. This is the tradeoff for bounding the
+inverse gain near singularities.
+
+\end{document}
+
+% Archived Daedalus2 template body. Add new report sections above \end{document}.
+\section{Introduction}
+
+The cadence of reusable rocket launches has greatly increased in the last decade. For this technology to scale further, the operational envelope of large self-landing rockets will need to expand, this includes landing in stronger wind, with degraded global navigation satellite system (GNSS) positioning, and with mass properties that shift through the burn. However, testing unproven controllers and navigation configurations on orbital-class rockets is prohibitively expensive and risky, so landing control is matured on a ladder of surrogates that trade fidelity for cost and test cadence: cheap, low-fidelity simulation at the bottom and an orbital-class stage at the top. NASA JPL and Masten Space Systems built an intermediate level with Xombie, a throttleable rocket-powered lander flown to develop descent GNC \cite{scharf2014adapt}. However, any rocket-powered lander is still costly to build and fly, which means testing is necessarily risk-averse.
+
+PARSEC (Propulsion, Aeronautics, and Rocket Systems Engineering at Caltech) bridges the gap between simulation and rocket-powered flight with Daedalus2: a free-flying GNC testbed in rocket configuration (Figure~\ref{fig:flight}). Results from Daedalus2's flights inform the design of the GNC subsystem of PARSEC's full-scale propulsive lander, Icarus, for the Collegiate Propulsive Lander Challenge.
+
+Daedalus2 has a single electric ducted fan for the main engine, gimbaled by a pair of linear actuators and eight fans regulating roll. Its battery packs ride on a carriage driven by a stepper motor, allowing the center of mass to be shifted in flight to emulate propellant drain. The controller is a fixed-gain linear quadratic regulator (LQR), synthesized on a hover-linearized model that carries no aerodynamic terms. It is flown in the Caltech Center for Autonomous Systems and Technologies (CAST) aerodrome, where an OptiTrack motion capture system is used to ground inertial measurement unit (IMU) data. Gaussian noise of commanded variance is added to the OptiTrack position feed, at levels analogous to uncorrected, real-time kinematic (RTK) corrected, and degraded GNSS, so that the state reaching the controller is representative of field navigation (see \nameref{sec:exp-noise}).
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.75\textwidth]{figures/flight.jpg}
+    \caption{Photo of Daedalus2 in flight}
+    \label{fig:flight}
+\end{figure}
+
+Daedalus2 has logged roughly 45 minutes of flight time. Beyond this paper, Daedalus2 and its successor Daedalus3 are intended to test other controllers, including Neural-Fly \cite{oconnell2022neuralfly}, model predictive control, and onboard reinforcement learning, and to fly outdoors on RTK-corrected GNSS (see \nameref{sec:future-work}).
+
+\section{Background and Related Work}
+\label{sec:related-work}
+
+\subsection{Small-Scale Landing Testbeds and Demonstrators}
+Other universities and labs have built small electric vehicles as rocket controls testbeds, as shown in  Table~\ref{tab:testbed-capabilities}. The E-Rocket is Daedalus2's closest analogue, with a Pixhawk~6C~Mini autopilot validated by indoor motion capture \cite{santos2026erocket}. QuadRocket vectors thrust by tilting a quadrotor beneath a passively jointed body and runs its adaptive controller off-board \cite{santos2026quadrocket}. The EPFL and ETH Zurich/embotech prototypes carry embedded model predictive control (MPC), the former with an extended Kalman filter (EKF) disturbance estimator \cite{linsen2022tvcelectricrocket} and the latter for under \$1000 in parts \cite{spannagl2021reusablemodelrocket}. All four aim their thrust with rotary hobby servos, through a gimbal ring or by tilting the whole lift unit. Daedalus2 instead deflects the engine with two linear actuators, the arrangement of full-scale launch vehicles (see \nameref{sec:system}).
+
+The most significant thing separating Daedalus2 is the set of conditions it can impose on a controller. During a real landing burn, mass/moment of inertia properties change as propellant drains, wind disturbs the vehicle, and GNSS navigation may be degraded. Daedalus2 makes all three of these conditions programmable, through the battery carriage (see \nameref{sec:com-mechanism}), the fan-array wind tunnel (see \nameref{sec:test-environment}), and controlled degradation of the position feed (see \nameref{sec:noise-injection}).
+
+\begin{table}[h]
+\centering
+\caption{Experimental conditions each surveyed small-scale testbed can impose. Rocket configuration means lift and lateral control from a single vectored engine.}
+\small
+\begin{tabular}{l c c c c}
+\hline
+\textbf{Testbed} & \textbf{Rocket} & \textbf{In-flight mass} & \textbf{Prescribed} & \textbf{Degradable} \\
+ & \textbf{configuration} & \textbf{variation} & \textbf{wind} & \textbf{navigation} \\
+\hline
+E-Rocket \cite{santos2026erocket} & \checkmark & --- & --- & --- \\
+QuadRocket \cite{santos2026quadrocket} & --- & --- & --- & --- \\
+EPFL prototype \cite{linsen2022tvcelectricrocket} & \checkmark & --- & \checkmark & --- \\
+ETH/embotech \cite{spannagl2021reusablemodelrocket} & \checkmark & --- & --- & --- \\
+\textbf{Daedalus2} & \checkmark & \checkmark & \checkmark & \checkmark \\
+\hline
+\end{tabular}
+\label{tab:testbed-capabilities}
+\end{table}
+
+\subsection{Moving-Mass Mechanisms and Variable Center of Mass}
+\label{sec:related-movingmass}
+Relocating mass to move a vehicle's center of mass is mature prior art, from roll control of a fixed-trim reentry vehicle \cite{petsopoulos1996movingmassroll}, through Mars entry guidance by trim rather than bank angle \cite{atkins2015immamars}, to a multirotor actuated by masses sliding along its arms \cite{haus2017nontiltingmultirotor}. A drone battery on a motor-driven rail has been built before, but as an active compensator, holding the center of mass (COM) fixed as a manipulator arm moves \cite{alakhras2022cogmechanism}. Daedalus2's carriage instead acts as an external experimental variable: the controller under test has no authority over it and must absorb the commanded COM shift. We are not aware of a peer-reviewed vehicle flying such a system, though a Honda patent discloses a multirotor whose COM movement apparatus reproduces the shift caused by boarding passengers or loaded cargo in flight \cite{murakami2022flyingobject}.
+
+\subsection{Control Architectures for Thrust-Vectored and Vertical Takeoff and Landing Vehicles}
+Control of rocket-like vehicles has been studied mostly in simulations of full-scale vehicles, ranging from comparing fixed-gain laws \cite{sopegno2023thrustvector} or by formulating MPC about a hover-like linearization \cite{pascucci2015mpcpowereddescent}. Rocket-powered testbeds such as Masten's Xombie have flown new algorithms, but these have tended to be guidance rather than control. In the ADAPT campaign, for example, the algorithm under test was onboard divert guidance, whose trajectories Xombie's existing flight software tracked \cite{scharf2014adapt}. The Caltech ducted fan, built as ``a testbed for nonlinear flight control techniques,'' was used to compare controllers directly \cite{milam1999ductedfantestbed}. Seven controller designs were compared in simulation of the fan's dynamics, all scored by the same performance cost \cite{yu2001comparisonductedfan}, and receding-horizon controllers were flown against a fixed-gain LQR on the hardware \cite{dunbar2002mpcthrustvectored, milam2005recedinghorizon}. However, the vehicle was supported by a boom and was not free-flying. Daedalus2 flies a fixed-gain LQR synthesized on a hover-linearized model (see \nameref{sec:control}), the class of law that served as the baseline in those comparisons. Its control stack is structured so that further controllers can be flown against it under the same conditions (see \nameref{sec:future-work}).
+
+\subsection{State Estimation and Estimation Quality}
+\label{sec:related-estimation}
+Daedalus2's state estimation uses an EKF to fuse onboard IMU data with pose from OptiTrack streamed over MAVLink \cite{liu2018viconmavlink}. However, motion capture supplies a far more accurate state than GNSS, which is what typically grounds IMUs in the field. At full scale, accurate navigation is required for precision landings: alongside controlling the dispersions that winds and atmospheric uncertainty introduce, to 15\,m or better for a droneship landing, the rocket must also know its state well enough to land inside that margin \cite{blackmore2017autonomousprecisionlanding}. How good that knowledge must be, and how much landing accuracy is lost as it degrades, has been tested mostly in simulation. ADAPT's divert guidance was given positions in error by up to 9\,m in simulation, then flown on navigation accurate to several centimeters \cite{scharf2014adapt}. In a simulated baseline comparison for a racing drone policy, a time-optimal trajectory tracked by MPC set the fastest lap on ground-truth state, yet could not complete a single lap once given observation noise identified from real flights \cite{kaufmann2023swift}. Noise has been injected into the navigation feed in real flight, but only at a single level \cite{izadi2026fixedtimelanding, sun2025cablesuspendedload}. In the CAST aerodrome, Daedalus2 is able to sweep the injected noise level and report tracking error compared to the (inflated) estimation error, with the uncorrupted motion-capture solution as ground truth (see \nameref{sec:exp-noise}). This approach enables a controller's navigation sensitivity to be determined empirically.
+%\TODO{If a dedicated navigation-dispersion citation is wanted, the standard one is Geller and Christensen, J.\ Spacecraft and Rockets 46(6):1231--1248, 2009 (DOI 10.2514/1.38641)}
+
+\section{Daedalus2 System Overview}
+\label{sec:system}
+
+\subsection{Vehicle Configuration}
+Daedalus2 is built around a central carbon fiber tube measuring 3\,ft in length with an outer diameter of 1-7/8\,in. Thrust is provided by a single 130\,mm electric ducted fan (EDF): the JetFan~130~Pro, with an SSS~56104 motor capable of a maximum sustained thrust of 9.5\,kgf. The enclosed duct produces a thrust geometry and plume closer to a rocket nozzle than an open propeller. The EDF is gimbaled around a stainless steel universal joint in pitch and yaw by two MightyZap 27\,mm-stroke force-control linear servo actuators positioned 90$^\circ$ apart. The actuation topology was chosen to further replicate full-scale vehicle control, which predominately pairs a gimbaling engine with linear actuators rather than deflecting the thrust with rotary servos or steering the exhaust with vanes, as seen in a majority of small-scale thrust-vector control (TVC) strategies. Reproducing that arrangement makes the control law's output an actuator stroke, subject to stroke, rate limits, and end-of-travel saturation (see \nameref{app:derivation}). 
+
+Roll is controlled separately by eight T-Motor F1507 2700KV brushless fans rated with a 0.838\,kgf maximum thrust. Four are positioned on radial outriggers at the top of the vehicle and four at the landing legs, emulating the reaction control system (RCS) a full-scale rocket would use for roll control independent of the main engine gimbal. Additionally, the roll fans actively counteract the rotational inertia introduced by the EDF so it more accurately represents the non-rotational thrust of a rocket. The assembled vehicle has a mass of 8.88\,kg and a transverse moment of inertia of 1.55\,kg\,m$^2$, with the gimbal pivot 0.368\,m below the center of mass at the carriage's nominal position. Maximum thrust-to-weight ratio is approximately 1.1. The vehicle lands on four thinner carbon fiber legs at the base of the central tube, and carries reflective markers around the entire device for the OptiTrack system (see \nameref{sec:state-estimation}). These elements are labeled in Figure~\ref{fig:vehicle-overview}.
+
+\begin{figure}[htbp]
+    \centering
+    % Widths are set so all three photos render at the same height (0.395\textwidth).
+    \begin{subfigure}[b]{0.2796\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{figures/fulldaedalus2-labeled.png}
+        \caption{Assembled vehicle}
+        \label{fig:vehicle-overview}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[b]{0.3771\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{figures/tvc-labeled.png}
+        \caption{TVC linkage geometry}
+        \label{fig:tvc-mechanism}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[b]{0.3033\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{figures/com-labeled.png}
+        \caption{COM emulation mechanism}
+        \label{fig:com-mechanism}
+    \end{subfigure}
+    \caption{Daedalus2 hardware. (a) The assembled vehicle with its major subsystems labeled. (b) The gimbaled EDF and one of its two linear actuators; $R$ and $d$ locate the actuator base and $r$ and $D$ the actuator tip relative to the gimbal pivot, as used in Eq.~\eqref{eq:stroke}. (c) The battery carriage, driven along the central tube by a stepper motor and lead screw and homed against a limit switch, which shifts the center of mass in flight.}
+    \label{fig:vehicle-hardware}
+\end{figure}
+
+\subsection{Thrust-Vector Control System}
+\label{sec:tvc}
+The primary challenge in using linear actuators for TVC on a vehicle of this scale is balancing actuator performance with size and weight. Readily available off-the-shelf actuators often lack the required combination of stroke, force, and speed without introducing significant bulk and mass. Careful actuator placement and linkage geometry, however, can enable a small, lightweight actuator to achieve the required performance while minimizing its impact on the overall vehicle. To determine a suitable actuator configuration, the TVC system was first simplified to a single actuator operating in a single plane. Rotating the gimbaled engine reference frame about its pivot by an angle $\theta$ yields the final actuator tip position, from which the required actuator stroke can be determined,
+\begin{equation}
+x(\theta) = \sqrt{(r\,cos\theta - D\,sin\theta - R)^2 + (-r\,sin\theta - D\,cos\theta + d)^2} - \sqrt{(R-r)^2 + (D-d)^2}
+\label{eq:stroke}
+\end{equation}
+where $r$ and $D$ denote initial actuator tip horizontal and vertical displacements, respectively, from gimbal pivot, and $R$ and $d$ denote the corresponding initial displacements of the actuator base (see Figure~\ref{fig:tvc-mechanism}). Velocity and force can then be derived from this equation, ensuring sufficient TVC performance. The resulting configuration places actuator tips only 0.25\,in from the gimbal axis, and nearly directly above the engine rotor, creating the additional challenge of fitting strong mounting into the tight profile, while still maintaining rigidity. This constraint motivated a balance between PLA parts printed by fused deposition modeling (FDM) for larger structural components, prioritizing low mass, and resin-printed parts where greater rigidity and strength were needed to minimize mechanical slop and improve the precision and repeatability of flight data.
+
+
+
+\subsection{Center-of-Mass Emulation Mechanism}
+\label{sec:com-mechanism}
+A defining difference between an electric fan and a full-scale rocket's combustion engine is that the rocket's mass properties change continuously as propellant drains: the COM migrates downwards and the inertia tensor shrinks, constantly changing the device the controller must stabilize. Daedalus2 emulates the COM migration on a fixed-mass vehicle by actively moving an existing mass on the vehicle, effectively allowing full axial control over the COM with minimal additional weight. The mechanism mounts the main battery packs, the heaviest single component group, on a carriage that travels along the central tube, allowing for a linear displacement of 7.5\,in, lowering the COM by 2.1\,in. The carriage (weighing 2.48\,kg) rides the tube on rolling bearings and is driven by a lead screw actuated by a NEMA 17 stepper motor (ISL MOT-I-81656), allowing the flight computer to command a COM position (or a continuous COM sweep emulating a burn) during flight. Carriage position is homed at the top against a limit switch read by the onboard Arduino Nano. The arrangement is shown in Figure~\ref{fig:com-mechanism}.
+
+\subsection{Avionics and Electrical System}
+
+\begin{figure}[htbp]
+    \centering
+    \frame{\includegraphics[width=0.8\textwidth]{figures/daedalus2-electrical-block-diagram.png}}
+    \caption{Daedalus2 power architecture. Blocks are colored by function as given in the legend}  
+    \label{fig:electrical-diagram}
+\end{figure}
+
+Daedalus2 is powered by two 7S, 6000\,mAh LiPo packs in series, forming a 14S bus (58.8\,V at full charge, 51.8\,V nominal). Attached directly to the battery is the main EDF's electronic speed controller (ESC), a YGE 205\,HVT~V2, while two step-down voltage converters additionally produce 12V and 5V rails from battery voltage. The 5V rail powers the Pixhawk 6C (Pixhawk), the vehicle's main flight computer, and the Raspberry Pi 5, the companion processor, and the Arduino Nano R4, the signal processor. The 12V rail powers gimbal linear actuators, all roll fans and the shifting COM mechanism. The Nano receives commands from the Pixhawk via pulse-width modulation (PWM) to drive the COM mechanism, and the Raspberry Pi 5 forwards OptiTrack frames and incoming MAVLink commands to the Pixhawk. The Pixhawk publishes commands to the EDF and gimbal actuators via PWM, and to the roll fans via Bidirectional DShot 300. Figure~\ref{fig:electrical-diagram} depicts this setup.
+
+\subsection{Software Architecture}
+Daedalus2 main flight computer flies a fork of ArduPilot with modifications concentrated in the ArduCopter vehicle and its control and motor-mixing layers; Figure~\ref{fig:dataflow-diagram} shows the resulting software and data flow. A custom motors class (\texttt{AP\_MotorsDaedalus}) replaces the standard multirotor mixer, mapping attitude and thrust commands onto the gimbal actuators and roll fans. Tested controllers are implemented as selectable backends within our custom \texttt{AD\_DaedalusTracking} framework. Our fork maintains compatibility with Gazebo-based software-in-the-loop (SITL) and hardware-in-the-loop (HITL) pipelines on Pixhawk-class boards. We additionally use MAVLink router to enable high-bandwidth, realtime communication through WiFi hosted on an offboard router. 
+
+\begin{figure}[htbp]
+    \centering
+    \frame{\includegraphics[width=\textwidth]{figures/daedalus2-dataflow-diagram.png}}
+    \caption{Daedalus2 software and data flow, grouped by the processor each stage runs on. The companion computer corrupts the motion-capture position before forwarding it and logs the clean solution as truth.}  
+    \label{fig:dataflow-diagram}
+\end{figure}
+
+\section{State Estimation }
+\label{sec:state-estimation}
+
+\subsection{Onboard Sensing}
+Daedalus2's primary computer carries an STM32H743 flight-management processor and an STM32F103 I/O coprocessor, two inertial measurement units (InvenSense ICM-42688-P and Bosch BMI055), an MS5611 barometer and an IST8310 magnetometer. As the Pixhawk hardware provides internal vibration dampening, the flight computer is rigidly mounted to the vehicle's main structural tube with its $\hat{z}$ axis along the thrust line. The Pixhawk also features heating resistors to keep the IMUs within their optimal temperature range.
+
+Daedalus2 utilizes ArduPilot's EKF3 estimator as its source of navigational reference. EKF3 runs one filter core per IMU and selects between them by innovation health at 400 Hz. The magnetometer is unreliable inside the test facility and is disabled; heading and altitude are instead referenced to the external OptiTrack motion-capture system. The vehicle carries no rangefinder, optical-flow sensor, or GNSS receiver. 
+
+\subsection{Indoor Motion-Capture Estimation and Noise Injection}
+Our OptiTrack setup utilizes 48 cameras in a U-shape configuration and five IR-reflective fiducials (19 mm diameter each) placed in a non-colinear manner on the vehicle. OptiTrack pose measurements are streamed onto the Raspberry Pi 5 companion computer via WiFi and forwarded to the Pixhawk using MAVLink vision-position messages, where they are fused with onboard inertial sensing at 50 Hz.
+
+\label{sec:noise-injection}
+In order to make state estimation accuracy an experimental variable and to mimic the real conditions of a GNSS-enabled flight, the Raspberry Pi companion computer is able to inject or corrupt the OptiTrack pose information forwarded to the Pixhawk on-demand. For example, zero-mean Gaussian noise of a commanded standard deviation may be added to the motion-capture position \emph{after} it is captured but \emph{before} it is fused into EKF3, so the flight controller navigates on a degraded measurement while the uncorrupted solution is logged as ground truth. Every flight therefore yields both the state estimation error the controller experiences and the trajectory tracking error that resulted.
+
+All tested controllers receive their state estimates from the autopilot: position, velocity and attitude are outputs of EKF3, which fuses the Pixhawk's inertial sensors with an external position and attitude measurement from the OptiTrack system. All controllers were tested downstream of this estimate and never receive the raw measurements.
+\section{Control Architecture} 
+\label{sec:control}
+
+\subsection{Dynamics Model}
+\label{sec:vehicle-model}
+Under the standard state-space formulation, the dynamics and control matrices of the vehicle describe a system of 10 states and 3 inputs at hover. ``World frame'' describes North-East-Down (NED) as the positive global axes.
+\begin{equation*}
+  \dot{x} = Ax + Bu, \qquad
+  x = \begin{bmatrix} x & \dot x & y & \dot y & z & \dot z & T_x & \dot{T}_x & T_y & \dot{T}_y \end{bmatrix}^\top, \qquad
+  u = \begin{bmatrix} \delta_x & \delta_y & \Delta T \end{bmatrix}^\top,
+\end{equation*}
+with $A \in \mathbb{R}^{10\times 10}$ and $B \in \mathbb{R}^{10\times 3}$ having nonzero entries
+\begin{equation}
+\begin{aligned}
+  &A[0][1]=A[2][3]=A[4][5]=A[6][7]=A[8][9]=1, \qquad A[1][6]=A[3][8]=+g,\\
+  &B[1][0]=B[3][1]=+\tfrac{T_0}{m}, \qquad B[5][2]=-\tfrac{1}{m}, \qquad B[7][0]=B[9][1]=-\tfrac{\ell T_0}{I}.
+\end{aligned}
+\label{eq:AB-entries}
+\end{equation}
+Note that by modeling the system to first order, world-frame pitch and yaw (obtained by derotating the body pitch and yaw through the roll angle) become well approximated by the $x$ ($T_x$) and $y$ ($T_y$) components of the vehicle's world-frame tilt vector (for small tilts $< 15^\circ$) and input angles to the gimbaled EDF are approximated as additive world-frame terms $\delta_x$ and $\delta_y$. Derotation of the vehicle state through roll ensures the state and control dynamics of the vehicle remain invariant to vehicle heading in the world frame. $\Delta T$ is a change from nominal hover thrust $T_0 = mg$, $\ell$ is the distance from the gimbal pivot to the COM, and $I$ is the transverse moment of inertia. Furthermore, the COM mechanism is \textit{not} incorporated into the formulation and the mechanism's influence is treated as an unmodeled disturbance that the controller stabilizes against.
+
+
+\subsection{Controller}
+
+{\sloppy
+The state-space matrices $A$ and $B$ act on the error state $(x-x_{\mathrm{ref}})$, where $x_{\mathrm{ref}}$ is a target state that the LQR controller regulates toward. Solving the continuous-time algebraic Riccati equation (CARE) offline using state and input cost matrices $Q = \mathrm{diag}(8,4,8,4,100,60,10,20,10,20)$ with symmetric coupling terms $Q[6][8] = Q[7][9] = 2$, and $R = \mathrm{diag}(200,200,1)$, we generate a gain $K$ that is used to develop the following control law executed in a 400~Hz control loop:
+\begin{equation*}
+\begin{gathered}
+  u = -K\,(x - x_{\mathrm{ref}}), \qquad
+  K = R^{-1}B^\top P \in \mathbb{R}^{3\times 10},\\
+  \text{where $P$ solves}\quad
+  A^\top P + P A - P B R^{-1} B^\top P + Q = 0.
+\end{gathered}
+\end{equation*}
+Because the states and commands are expressed in the derotated world frame, the single constant gain $K$ remains valid at every vehicle heading.\par}
+
+
+Roll is controlled independently using a cascaded PID feedback loop on the roll estimate, where the high-level loop produces a target roll rate for the low-level loop, which drives PWM outputs to the roll fans.
+
+For robustness and tracking performance, we add an altitude integrator for altitude correction as well as constant biases to pitch and yaw states that are empirically determined from steady-state tracking error.
+
+
+\section{Experimental Methodology}
+\label{sec:methodology}
+
+\subsection{Test Environment}
+\label{sec:test-environment}
+
+The experimental area is an indoor aerodrome spanning more than 140\,m$^2$ and extending 12.5\,m in height (see Figure~\ref{fig:optitrack-setup}). The aerodrome is equipped with 48 OptiTrack cameras captured at 120\,Hz, allowing live motion-capturing of the vehicle with a resolution of 100 microns. The usable test volume spans roughly $4\times5\times4$\,m, which is conservative compared to the size of the room. This reduces any noise from incomplete OptiTrack marker acquisition due to the geometry of the room and obstacles. All flights reported in this paper are performed in this indoor test environment; outdoor flight on RTK-GNSS is discussed under \nameref{sec:future-work}.
+
+\begin{figure}[htbp]
+    \centering
+    % Widths are set so both photos render at the same height (0.354\textwidth).
+    \begin{subfigure}[b]{0.4709\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{figures/setup-labeled.png}
+        \caption{Flight cage and test volume}
+        \label{fig:optitrack-setup}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[b]{0.4991\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{figures/windwall-flight.jpg}
+        \caption{Windwall flight}
+        \label{fig:windwall-flight}
+    \end{subfigure}
+    \caption{Daedalus2 test environment at the CAST aerodrome. (a) The indoor flight area, with the test volume outlined in red, OptiTrack cameras mounted along the walls, and the slack safety tether attached to the vehicle. (b) Daedalus2 flying beside the windwall fan array (left); fog released behind the array visualizes the flow reaching the vehicle.}
+    \label{fig:test-environment}
+\end{figure}
+
+Adverse-wind flight conditions are produced by CAST's fan-array wind tunnel (``windwall''), a $3\times3$\,m grid of 2592 individually controllable fans that deliver uniform wind up to 12.1\,m/s (see Figure~\ref{fig:windwall-flight}). Daedalus2 flies in front of the windwall, so a controller's disturbance rejection can be evaluated under repeatable, prescribed wind rather than ad-hoc gusts. A fog machine is attached behind the windwall to allow for flow visualization. A top tether rope is attached to the vehicle for safety but is kept slack during all data collection.
+
+
+\subsection{Reference Trajectory and Baseline Procedure}
+\label{sec:exp-reference}
+The companion Raspberry Pi 5 serves a time-parameterized reference Lissajous trajectory to the flight controller at 20\,Hz, which the vehicle tracks at each of several navigation-quality levels, realized as degradations of the motion-capture feed. The commanded trajectory is a $2{:}1$ Lissajous specified with a long axis of semi-amplitude $0.5$\,m, aligned along the East axis and rotated $20^\circ$ about North, and a horizontal short axis of semi-amplitude $0.25$\,m along North at twice the frequency, with a full trace period of $12.5$\,s about a center $1.2$\,m above the ground. Trajectory tracking is a vehicle state transitioned to from a hold-position hover state. The beginning of the trajectory tracking state consists of a $5$\,s ramp to smooth the tracking transient across the state transition. We then sweep degradation levels by reducing the localization sampling rate from 50 to 20 Hz and injecting Gaussian noise on the Raspberry Pi into the OptiTrack position and attitude measurement  of standard deviation $\sigma_{xy}$ on horizontal position, $\sigma_z$ on vertical position, and $\sigma_\psi$ on heading at levels modeling published accuracy characterizations of navigation solutions from motion capture down to uncorrected GNSS (Table~\ref{tab:noise-levels}).
+
+\begin{table}[h]
+\centering
+\caption{Injected position-noise standard deviations that model typical characterizations. The motion-capture row is the baseline and the standard deviations here are intrinsic to OptiTrack measurements.}
+\small
+\begin{tabular}{l c c}
+\hline
+\textbf{Noise} & $\sigma_{xy}$ [cm] & $\sigma_z$ [cm] \\
+\hline
+Motion capture \cite{teather2009trackingjitter} & 0.03 & 0.03 \\
+RTK-fixed GNSS \cite{janos2022lowcostrtk} & 2 & 2.1 \\
+Uncorrected GNSS \cite{radi2018gnsstochastic} & 81 & 143 \\
+\hline
+\end{tabular}
+\label{tab:noise-levels}
+\end{table}
+
+When modeling uncorrected GNSS, we intentionally deviate from the typical vertical noise of $143$\,cm due to the limitations of the testing space. However, a landing vehicle would not primarily rely on such a weak estimate from GNSS and would likely fuse other more robust sensors. We thus pick $\sigma_z = 35$\,cm as the injected altitude noise for simulating uncorrected GNSS. The RTK-corrected and uncorrected-GNSS flights additionally carry $\sigma_\psi = 5^\circ$ of injected heading noise.
+
+Each flight, the vehicle spools up and lifts off to a base hover position $1$\,m above the ground (the hold-position hover state). The battery carriage position is constant during these flights. During flight, we switch to mode \textsc{guided} (the trajectory tracking state), modified to read the feed of trajectory references being sent from the Raspberry Pi. 
+
+\subsection{Performance Metrics}
+\label{sec:metrics}
+Each flight is characterized and measured over the window of time where mode \textsc{guided} is active. State-estimation error and tracking error are both derived from the uncorrupted motion-capture measurement. The RMS tracking error is the difference between the commanded trajectory reference and the vehicle's ground-truth position from motion capture. Only references the controller actually consumed enter the analysis. The RMS actualized state-estimation error is the difference between the EKF position estimate and that same ground truth.
+
+\section{Results}
+\label{sec:results}
+
+\subsection{Subsystem Performance}
+\label{sec:subsystem-results}
+The TVC linkage geometry of Eq.~\eqref{eq:stroke}, driven by the actuators' 27\,mm stroke, provides $\pm$23.17$^\circ$ of gimbal deflection in pitch and yaw. The COM carriage sweeps at 0.21\,in/s with a positioning repeatability of $\pm$0.0056\,in, and homing against the 0.2\,mm-travel limit switch gives a nominal homing accuracy of $\pm$0.2\,mm. With the motion-capture feed uncorrupted, the EKF holds 0.6\,cm RMS horizontal and 0.2\,cm RMS vertical position error against the motion-capture solution (Table~\ref{tab:sweep-results}), which sets the floor of the navigation sweep that follows.
+
+\subsection{Tracking Under Degraded Navigation}
+\label{sec:exp-noise}
+Figure~\ref{fig:tracking-gradient} shows tracking at the three primary degradation levels after the transition to mode \textsc{guided}.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.9\textwidth]{figures/tracking_gradient.pdf}
+    \caption{Trajectory tracking at three degradation levels. Each column is a stand-alone flight. Dashed lines are the reference trajectory. Instantaneous tracking error, computed against the uncorrupted motion-capture solution, is defined as $\sqrt{e_N^2+e_E^2}$ in the top row and $|e_D|$ in the bottom row, on the shared logarithmic scale at right.}
+    \label{fig:tracking-gradient}
+\end{figure}
+
+We observe the vehicle remains in controlled flight at every degradation level. Increasing levels of noise appear as increasing tracking error but the vehicle maintains stability. Furthermore, the altitude clearly degrades differently from the horizontal plane. This is a result of the altitude integrator specified in \nameref{sec:control}, which is able to hold $18$\,cm RMS even at the highest level of degradation.
+
+Table~\ref{tab:sweep-results} presents each flight's tracking error alongside the actualized state-estimation error. Evidently, the EKF significantly filters out the injected noise.
+\begin{table}[h]
+\centering
+\caption{State-estimation error and tracking error at the three degradation levels.}
+\small
+\begin{tabular}{l c c c}
+\hline
+\textbf{RMS [cm]} & \textbf{Motion capture} & \textbf{RTK-corrected GNSS} & \textbf{Uncorrected GNSS} \\
+\hline
+Estimation error, horizontal & 0.6 & 1.5 & 26.8 \\
+Estimation error, vertical & 0.2 & 0.6 & 9.1 \\
+Tracking error, horizontal & 16.3 & 43.6 & 57.0 \\
+Tracking error, vertical & 6.5 & 4.3 & 17.7 \\
+\hline
+\end{tabular}
+\label{tab:sweep-results}
+\end{table}
+
+
+\section{Discussion}
+\label{sec:discussion}
+
+\subsection{Limitations of the Drone Analog}
+\label{sec:limitations}
+Daedalus2 has three main differences that limit how directly its results transfer to a real self-landing rocket. First, total mass is fixed. The carriage reproduces the downward COM migration of a draining vehicle (see \nameref{sec:com-mechanism}) but not the mass loss itself. Second, the EDF is not counter-rotating, which means it generates a torque when spinning up or down and when gimballing due to the gyroscopic effect. These moments are compensated for in software but are not present in a real self-landing rocket. Third, the vehicle is rigid, with no propellant slosh or structural bending that act as additional disturbances.
+\subsection{Trades for a Full-Scale Self-Landing Rocket}
+\label{sec:trades}
+
+    The original purpose of this platform is to carry over results to PARSEC's full-scale lander, Icarus, specifically how the lateral control problem changes with scale. The hover model of Eq.~\eqref{eq:AB-entries} states that lateral channels depend on the tilt entries $\ell T_0/I$, with $T_0 = mg$. Together with $g$, these define a time constant for any vehicle steered by gimbaling one engine about a pivot below its COM,
+
+
+\begin{equation}
+t_c = \sqrt{\frac{I}{mg\ell}},
+\label{eq:natural-scales}
+\end{equation}
+ This represents the time a gimbal deflection takes to tilt the vehicle through a comparable angle. The same constant also sets a speed limit on lateral tracking. To move sideways, the vehicle must tilt, and the gimbal deflection that tilts it first pushes it the wrong way; this appears as a right-half-plane zero at $s = +1/t_c$ in the transfer function from gimbal deflection to lateral position, $X(s)/\Delta_x(s) = g\,(s^2 - 1/t_c^2)/s^4$, and limits lateral tracking bandwidth to roughly $1/t_c$ for any controller \cite{astrom2008feedbacksystems}. For Daedalus2 at the nominal carriage position, $t_c = 0.22$\,s, placing the zero at 4.5\,rad/s (0.72\,Hz). 
+
+Scaling a vehicle up increases the time constant. For geometrically similar vehicles of length $L$, $I \propto mL^2$ and $\ell \propto L$, so $t_c \propto \sqrt{L/g}$. The gimbal must act faster than the vehicle attitude takes to respond, meaning the ratio of gimbal response time to $t_c$ is one of the driving actuator and vehicle design parameters. As the vehicle size grows, the gimbal actuators need not slow by $\sqrt{L}$ with size, so a larger vehicle tends to have more actuator margin relative to its dynamics. 
+
+Daedalus2 and Icarus are not geometrically similar, since Daedalus2's outriggers, landing legs, and battery carriage give it a large moment of inertia by design, which lengthens its $t_c$. Icarus's current design values (a dry mass of 161\,kg, a transverse moment of inertia of about 66\,kg\,m$^2$, and the gimbal pivot roughly 0.76\,m below the COM), give $t_c \approx 0.23$\,s, close to Daedalus2's 0.22\,s. The two vehicles' hover dynamics therefore run at nearly the same speed, and loading propellant raises Icarus's moment of inertia, which is expected to lengthen its $t_c$ further. A controller that tracks well on Daedalus2 has thus done so against dynamics at least as fast as Icarus's, which supports its transfer to Icarus.
+
+\subsection{Outlook}
+\label{sec:future-work}
+Neural-Fly \cite{oconnell2022neuralfly} is the next controller for Daedalus2. It keeps a nominal model-based tracking law and adds an online estimate of the aerodynamic residual: a basis, meta-learned offline across wind conditions and extending Neural Lander \cite{shi2019neurallander}, scaled by coefficients adapted in flight. Its comparison against the LQR under prescribed wind and degraded navigation (see \nameref{sec:exp-noise}) is the platform's next experiment.
+
+Outdoor flight is the next step for the navigation sweep, replacing the OptiTrack position source with a dual-antenna RTK receiver (Holybro H-RTK Unicore UM982, with an H-RTK F9P base station). The goal of those flights is to establish whether tracking accuracy under degraded OptiTrack predicts tracking accuracy on RTK-GNSS.
+
+The eight roll fans (see \nameref{sec:system}) over-actuate the spin axis, holding authority in reserve if one degrades or fails. Fault-injection tooling already in the fork supports the goal of detecting a failing actuator in flight and reallocating control across the remaining actuators, and of extending that detection to faults in other subsystems. 
+
+Daedalus3 is the successor platform and upgrades Daedalus2's avionics. An NVIDIA Jetson Orin Nano on a Holybro Pixhawk Jetson Baseboard lets compute-heavy controllers run onboard in real time, and 2$\times$8S LiPo packs replace the 2$\times$7S packs for more thrust. The first controller intended for it is MPC, which has been formulated for powered descent in simulation \cite{pascucci2015mpcpowereddescent, zaragozaprous2025decreasinghorizonmpc}. In multirotor comparisons its advantage appears under disturbance \cite{islam2019comparativepdlqrmpc} but not uniformly \cite{okasha2022pidlqrmpcparrotmambo, kiss2026sevencontrollers}. The second is a reinforcement-learning policy trained in NVIDIA Omniverse, corrected with residual models fitted to short segments of flight data, and flown as a setpoint generator for the existing inner loops. This approach has reached champion-level performance in quadrotor racing \cite{kaufmann2023swift} but has not, to our knowledge, been demonstrated on a free-flying vehicle with a single gimballed engine. The goal is to establish whether the policy remains robust to both prescribed wind and degraded navigation.
+
+Icarus, PARSEC's liquid-oxygen/kerosene lander for the Collegiate Propulsive Lander Challenge, will fly the same ArduPilot fork as Daedalus2, with different parameters optimized for its own mass, inertia, and gimbal geometry. A control law qualified on Daedalus2 therefore carries over as flight code, and the trades measured on Daedalus2 set Icarus's navigation requirements and sensor selection before its first flight. Daedalus2 and 3 also serve as general testbeds for the generic self-landing rocket case, and extend to conditions outside the scope of what Icarus is anticipated to encounter. 
+
+\section{Conclusion}
+\label{sec:conclusion}
+Daedalus2 is a novel testbed that allows for selectively imposing anticipated adverse conditions (prescribed wind, shifting center of mass, and imperfect position data) on a vehicle that emulates the dynamics of a self-landing rocket. Flight tests demonstrated stable flight under a fixed-gain LQR designed on a hover-linearized model. Noise injection, referenced against anticipated RTK-GNSS and uncorrected GNSS noise levels, was profiled through a series of Lissajous trajectory tests. RMS horizontal tracking error increased from 16\,cm to 44\,cm to 57\,cm against horizontal estimation error increasing from 0.6\,cm to 1.5\,cm to 27\,cm, demonstrating the importance of high-accuracy positional data in the final deployment (and for the future full scale propulsive lander Icarus). Finally, dimensional comparison between Daedalus2 and Icarus showed a similar tilt time constant (0.22\,s vs.\ 0.23\,s), supporting the transfer of controllers qualified on the testbed to Icarus. The fixed-gain LQR thereby establishes the baseline against which more advanced controllers are evaluated on Daedalus2 and Daedalus3. 
+
+\section*{Acknowledgments}
+The authors thank the Caltech Center for Autonomous Systems and Technologies (CAST) for the use of their OptiTrack system and aerodrome, and PARSEC for its funding and technical support.
+
+We are grateful to Ivan Markov and Emmanuel Margolin, who designed and integrated the first Daedalus prototype, to Daniel Wareham and the PARSEC Avionics team, who designed and fabricated the main Daedalus2 PCB and its associated harnessing, and to Andrew Smersfelt, who redesigned the roll fan holders and assisted with many of the controller and simulation code refactors. We are also grateful for Alejandro Stefan-Zavala's assistance with CAST systems (controlling the windwall and working with OptiTrack)
+
+\bibliographystyle{AAS_publication}
+\bibliography{references}
+
+\appendix
+\setcounter{equation}{0}
+\renewcommand{\theequation}{A.\arabic{equation}}
+
+\section{APPENDIX: Derivation of the Hover-Linearized Model and LQR}
+\label{app:derivation}
+
+This appendix gives the full derivation of the dynamics model and LQR control law summarized in the ``\nameref{sec:vehicle-model}'' and ``\nameref{sec:control}'' sections. Frames, symbols, and sign conventions are as defined in the \nameref{sec:vehicle-model} subsection; all angles are right-hand-rule positive about their stated axes, with $R_x, R_y, R_z$ the elementary rotations in the usual body$\to$world sense. The planar rotation used for spin derotation is $R_2(\psi) = \left[\begin{smallmatrix} \cos\psi & -\sin\psi \\ \sin\psi & \cos\psi \end{smallmatrix}\right]$.
+
+\subsection{Tilt States from Attitude Kinematics}
+Thrust acts along $-\hat{z}_B$. Its world-frame direction is minus the third column of $R_{WB}$:
+\begin{equation}
+\hat{t}_W = R_{WB} \begin{bmatrix} 0 \\ 0 \\ -1 \end{bmatrix}
+= \begin{bmatrix} -\cos\phi\sin\theta\cos\psi - \sin\phi\sin\psi \\ -\cos\phi\sin\theta\sin\psi + \sin\phi\cos\psi \\ -\cos\phi\cos\theta \end{bmatrix}.
+\label{eq:app-exact-thrust}
+\end{equation}
+Under Assumption H1 ($|\phi|,|\theta| \ll 1$; $\psi$ arbitrary), to first order,
+\begin{equation}
+T_x = -\theta\cos\psi - \phi\sin\psi, \qquad T_y = -\theta\sin\psi + \phi\cos\psi, \qquad
+\hat{t}_W \approx (T_x,\, T_y,\, -1),
+\label{eq:app-tilt-linearized}
+\end{equation}
+equivalently $(T_x, T_y) = R_2(\psi)\,(-\theta, +\phi)$, the asymmetric signs being those the right-hand rule forces. The exact identities $T_x = -R_{13}$, $T_y = -R_{23}$ may be used in place of the trigonometric expansion.
+
+The implementation (\texttt{AC\_CustomControl\_LQR}) computes the tilt states from the estimated Euler angles using an internal variable $\psi' = -\psi$:
+\begin{align}
+s[6] &= -\theta\cos\psi' + \phi\sin\psi' = -\theta\cos\psi - \phi\sin\psi = T_x, \label{eq:app-s6}\\
+s[8] &= -\theta\sin\psi' - \phi\cos\psi' = +\theta\sin\psi - \phi\cos\psi = -T_y. \label{eq:app-s8}
+\end{align}
+Consequently $s[6]$ stores $+T_x$ while $s[8]$ stores $-T_y$. This sign is part of the state definition and is carried consistently through $A$, $B$, and the gain design. The rate entries $s[7], s[9]$ apply the same trigonometric combinations to the body rates $(p,q)$, valid to first order at small tilt and small spin rate.
+
+\subsection{Gimbal Kinematics}
+The two linear actuators drive a deflection $\alpha$ about $\hat{x}_B$ followed by $\beta$ about the carried $\hat{y}$ axis; the composition order is fixed by the joint's construction, the $\beta$ axis being carried by the $\alpha$ rotation. The body-frame thrust direction is therefore
+\begin{equation}
+\hat{t}_B = R_x(\alpha)\,R_y(\beta) \begin{bmatrix} 0 \\ 0 \\ -1 \end{bmatrix}
+= \begin{bmatrix} -\sin\beta \\ \sin\alpha\cos\beta \\ -\cos\alpha\cos\beta \end{bmatrix}
+\;\xrightarrow{\;|\alpha|,|\beta|\ll 1\;}\;
+\begin{bmatrix} -\beta \\ +\alpha \\ -1 \end{bmatrix}.
+\label{eq:app-gimbal-direction}
+\end{equation}
+Actuator stroke maps to joint angle through the hardware linkage; over the commanded deflection range this map is taken to be linear (Assumption H8). Define the \emph{body-frame deflection components} $(g_{bx},\, g_{by}) \equiv (-\beta,\, +\alpha)$.
+
+\subsection{Total Thrust Direction}
+The total thrust direction in the world frame is the gimbal-deflected body-frame direction carried through the attitude, $\hat{t}_W = R_{WB}\,\hat{t}_B = R_z(\psi)R_y(\theta)R_x(\phi)R_x(\alpha)R_y(\beta)\,(0,0,-1)^\top$. Expanding the ZYX product $R_{WB} = R_z(\psi)R_y(\theta)R_x(\phi)$ and linearizing in tilt while keeping $\psi$ exact ($\sin\theta \to \theta$, $\cos\theta \to 1$, $\sin\phi \to \phi$, $\cos\phi \to 1$, dropping second-order products $\theta\phi$):
+\begin{equation}
+R_{WB} \approx \begin{bmatrix}
+\cos\psi & -\sin\psi & \theta\cos\psi + \phi\sin\psi \\
+\sin\psi & \cos\psi & \theta\sin\psi - \phi\cos\psi \\
+-\theta & \phi & 1
+\end{bmatrix}.
+\label{eq:app-rwb-linearized}
+\end{equation}
+Multiplying by the linearized gimbal direction $\hat{t}_B \approx (-\beta,\,\alpha,\,-1)$ leaves $\hat{t}_{W,z} \approx -1$ and, once the attitude angles $(\theta,\phi)$ and gimbal angles $(\beta,\alpha)$ are grouped separately, a horizontal part that is the sum of two planar rotations by the spin angle,
+$(\hat{t}_{W,x}, \hat{t}_{W,y}) = R_2(\psi)(-\theta, +\phi) + R_2(\psi)(-\beta, +\alpha)$.
+The first term is precisely $(T_x, T_y)$ of Eq.~\eqref{eq:app-tilt-linearized}; the second defines the \emph{world-frame gimbal deflection}
+\begin{equation}
+\begin{bmatrix} \delta_x \\ \delta_y \end{bmatrix}
+\equiv R_2(\psi) \begin{bmatrix} g_{bx} \\ g_{by} \end{bmatrix}
+= \begin{bmatrix} -\beta\cos\psi - \alpha\sin\psi \\ -\beta\sin\psi + \alpha\cos\psi \end{bmatrix}.
+\label{eq:app-world-deflection}
+\end{equation}
+Reattaching the vertical component, the total thrust direction is
+\begin{equation}
+\hat{t}_W \approx \Bigl( R_2(\psi)\bigl[(-\theta,+\phi) + (-\beta,+\alpha)\bigr],\; -1 \Bigr)
+= (T_x + \delta_x,\; T_y + \delta_y,\; -1):
+\label{eq:app-total-thrust}
+\end{equation}
+one $-1$ (the hover reference direction) plus two horizontal tangent vectors: the attitude tilt $(T_x, T_y)$ (\textbf{state}) and the deflection $(\delta_x, \delta_y)$ (\textbf{input}). Same-axis pairs add: $\theta$ with $\beta$, and $\phi$ with $\alpha$.
+
+\subsection{Output Stage: Relating $u_{\text{pitch}}, u_{\text{yaw}}$ to $\delta_x, \delta_y$}
+The LQR emits raw control values $u_{\text{pitch}}, u_{\text{yaw}}$; the physics consumes deflection angles. By design, at $\psi = 0$ the control inputs correspond one-to-one to the deflection angles, $\beta = u_{\text{pitch}}$, $\alpha = u_{\text{yaw}}$; pushed through Eq.~\eqref{eq:app-world-deflection} at $\psi = 0$, this defines the inputs' world-frame meaning: the pair $(u_{\text{pitch}}, u_{\text{yaw}})$ requests the world deflection $(\delta_x, \delta_y) = (-u_{\text{pitch}}, +u_{\text{yaw}})$. Because the upstream controller is heading-blind, a constant $K$ acting on derotated states, the output stage must recover, at the current spin angle, the deflection angles producing the requested world deflection. Inverting Eq.~\eqref{eq:app-world-deflection} with $(\delta_x, \delta_y) = (-u_{\text{pitch}}, +u_{\text{yaw}})$ gives
+\begin{equation}
+\boxed{\;\beta = u_{\text{pitch}}\cos\psi - u_{\text{yaw}}\sin\psi, \qquad
+\alpha = u_{\text{pitch}}\sin\psi + u_{\text{yaw}}\cos\psi.\;}
+\label{eq:app-output-stage}
+\end{equation}
+Substituting Eq.~\eqref{eq:app-output-stage} back into Eq.~\eqref{eq:app-world-deflection}, all $\psi$ terms cancel, leaving, identically in $\psi$:
+\begin{equation}
+\boxed{\;\delta_x = -u_{\text{pitch}}, \qquad \delta_y = +u_{\text{yaw}}.\;}
+\label{eq:app-net-wiring}
+\end{equation}
+The output stage implements Eq.~\eqref{eq:app-output-stage}, followed by an angle-preserving scaling to the actuator commands (command clamp, normalization, servo output).
+
+\subsection{Translational Dynamics}
+With thrust $T = T_0 + \Delta T$ along $\hat{t}_W$ and weight along $+\hat{z}$ (NED), $m\ddot{\vec{p}} = T\,\hat{t}_W + mg\,\hat{z}$. Substituting $\hat{t}_W \approx (T_x{+}\delta_x,\, T_y{+}\delta_y,\, -1)$, discarding the second-order products $\Delta T\,T_x$ and $\Delta T\,\delta_x$, and applying the trim condition $T_0 = mg$ (which cancels the weight in the vertical channel):
+\begin{equation}
+\boxed{\;\ddot{x} = g\,(T_x + \delta_x), \qquad \ddot{y} = g\,(T_y + \delta_y), \qquad \ddot{z} = -\tfrac{\Delta T}{m}.\;}
+\label{eq:app-translation}
+\end{equation}
+$\Delta T$ has no first-order lateral effect and tilt no first-order vertical effect: each input acts only where it multiplies an order-one quantity. That decoupling is the source of the model's linearity and of its degradation away from hover.
+
+\subsection{Rotational Dynamics}
+The thrust force acts along the deflected nozzle line, which passes through the gimbal pivot at body position $r_B = (0, 0, +\ell)$ relative to the COM ($z$ down; the pivot is \emph{below} the COM, hence $+\ell$). The force in body frame is $F_B = T\,\hat{t}_B \approx (T_0 + \Delta T)(g_{bx}, g_{by}, -1) \approx T_0\,(g_{bx}, g_{by}, -1)$, dropping $\Delta T{\times}$deflection products. The torque about the COM is $\tau_B = r_B \times F_B$:
+\begin{equation}
+\tau_x = -\ell T_0\, g_{by}, \qquad \tau_y = +\ell T_0\, g_{bx}, \qquad \tau_z = 0.
+\label{eq:app-torque}
+\end{equation}
+The main thrust component is parallel to $r_B$ and drops out: a centered thrust line produces no moment at any attitude, only the \emph{deflection} torques the vehicle. Gravity acts at the COM and contributes nothing, and $\tau_z = 0$, since the gimbal cannot spin the vehicle. Discarding the gyroscopic term of Euler's equation as second order near hover (H10, H5), with diagonal inertia and $I_{xx} = I_{yy} = I$:
+\begin{equation}
+\dot{p} = \frac{\tau_x}{I} = -a\, g_{by}, \qquad \dot{q} = \frac{\tau_y}{I} = +a\, g_{bx}.
+\label{eq:app-rates}
+\end{equation}
+
+\subsection{The Kinematic Bridge and Tilt Dynamics}
+The Euler-rate/body-rate kinematics contain no $\psi$ term and are singular only at $\theta = \pm 90^\circ$, far from hover. At small tilt with spin rate $r \approx 0$ (H1, H5) they reduce to $\dot{\phi} \approx p$, $\dot{\theta} \approx q$, hence $\ddot{\phi} \approx \dot{p}$, $\ddot{\theta} \approx \dot{q}$. Differentiating the tilt definitions Eq.~\eqref{eq:app-tilt-linearized} twice, treating $\psi$ as constant during the differentiation ($\dot{\psi} \approx 0$, H5):
+\begin{equation}
+\ddot{T}_x = -\ddot{\theta}\cos\psi - \ddot{\phi}\sin\psi, \qquad
+\ddot{T}_y = -\ddot{\theta}\sin\psi + \ddot{\phi}\cos\psi.
+\end{equation}
+Substituting $\ddot{\theta} \approx \dot{q} = +a\,g_{bx}$ and $\ddot{\phi} \approx \dot{p} = -a\,g_{by}$:
+\begin{equation}
+\ddot{T}_x = -a\,(g_{bx}\cos\psi - g_{by}\sin\psi), \qquad
+\ddot{T}_y = -a\,(g_{bx}\sin\psi + g_{by}\cos\psi).
+\end{equation}
+The parenthesized combinations are exactly the two components of $R_2(\psi)(g_{bx}, g_{by})$, the world-frame deflections of Eq.~\eqref{eq:app-world-deflection}. Hence
+\begin{equation}
+\boxed{\;\ddot{T}_x = -a\,\delta_x, \qquad \ddot{T}_y = -a\,\delta_y,\;}
+\label{eq:app-tilt-dynamics}
+\end{equation}
+the isotropic vector law $\ddot{T} = -a\,\delta$ with $a = \ell T_0/I$. Open-loop attitude is a pure double integrator: $\ddot{T}_x$ contains no $T_x$ term, because neither gravity nor a centered thrust line exerts a moment about the COM. The vehicle's lean drifts under deflection history; it neither springs back nor topples exponentially.
+
+\subsection{Entry-by-Entry Derivation of $A$ and $B$}
+Every sign in $A$ and $B$ beyond the physics comes from three bookkeeping sources, each acting in exactly one place:
+\begin{itemize}
+\item \textbf{The row minus.} $s[1], s[3], s[5]$ store reference$\,-\,$current velocity, so differentiating such an entry gives \emph{minus} the physical acceleration. This minus multiplies the entire right-hand side of that row. ($s[7]$ stores the current-valued $\dot{T}_x$, so its row gets no such minus; $s[9]$ stores $-\dot{T}_y$, whose derivative is $-\ddot{T}_y$.)
+\item \textbf{The storage minus.} $s[8]$ stores $-T_y$, so wherever the physics contains $T_y$ we substitute $T_y = -s[8]$. This minus appears \emph{only} in that substitution; it can never touch an input term, because inputs are not states.
+\item \textbf{The wiring minus.} The inputs relate to the physical deflections by Eq.~\eqref{eq:app-net-wiring}: $\delta_x = -u_{\text{pitch}}$, $\delta_y = +u_{\text{yaw}}$. These substitutions appear \emph{only} where an input enters, and the minus lands on channel 0 only.
+\end{itemize}
+Differentiating each stored quantity, inserting the physics, and substituting the storage and wiring definitions:
+\begin{align}
+\dot{s}[1] &= -\ddot{x} = -g T_x - g\delta_x = -g\,s[6] + g\,u_{\text{pitch}} &&\Rightarrow\; A[1][6] = -g, \;\; B[1][0] = +\tfrac{T_0}{m}, \\
+\dot{s}[3] &= -\ddot{y} = -g T_y - g\delta_y = +g\,s[8] - g\,u_{\text{yaw}} &&\Rightarrow\; A[3][8] = +g, \;\; B[3][1] = -\tfrac{T_0}{m}, \\
+\dot{s}[5] &= -\ddot{z} = +\tfrac{\Delta T}{m} &&\Rightarrow\; B[5][2] = +\tfrac{1}{m}, \\
+\dot{s}[7] &= \ddot{T}_x = -a\,\delta_x = +a\,u_{\text{pitch}} &&\Rightarrow\; B[7][0] = +a, \\
+\dot{s}[9] &= -\ddot{T}_y = +a\,\delta_y = +a\,u_{\text{yaw}} &&\Rightarrow\; B[9][1] = +a,
+\end{align}
+plus the five integrator-chain 1's ($A[0][1] = A[2][3] = A[4][5] = A[6][7] = A[8][9] = 1$). This establishes the matrices of Eq.~\eqref{eq:AB-entries}. In each gimbal column of $B$ the force and torque entries have opposite physical effect. That relative sign is convention-independent, since flipping an input's sign convention negates both entries together, and is a quick check on any re-derivation of $B$.
+
+\subsection{LQR Synthesis}
+Gains are synthesized offline on the continuous-time model in the standard way: with $Q = Q^\top \succeq 0$ and $R = R^\top \succ 0$, solve the continuous-time algebraic Riccati equation for $P$, set $K = R^{-1}B^\top P$, and apply $u = -Ks$. The structure of the weights is what is specific here. $Q = \mathrm{diag}(q_0, \dots, q_9)$ is diagonal, with one weight per state in the same order as $s$, optionally augmented with symmetric cross terms $Q[6][8]$ and $Q[7][9]$ coupling the two tilt channels. $R = \mathrm{diag}(\rho_0, \rho_1, \rho_2)$ weights $(u_{\text{pitch}}, u_{\text{yaw}}, u_{\text{thrust}})$. Because $s[8], s[9]$ store $-T_y, -\dot{T}_y$, any cross terms are convention-dependent (restated in $+T_y$ variables they flip sign); weights must always be quoted together with the state convention. The gain matrix is generated offline by a Python design script and embedded in the flight software as a constant $3 \times 10$ array; the discrete implementation applies the continuous-time gain at the loop rate.
+
+\subsection{Assumptions}
+The derivation rests on the following, referred to as H1--H10 above.
+\begin{enumerate}
+\item[H1.] Small attitude tilt $\phi, \theta$, which gives the linearization of Eq.~\eqref{eq:app-exact-thrust}, and with it the approximation of Euler-angle rates by body rates.
+\item[H2.] Small gimbal deflections $\alpha, \beta$, bounded by the command clamp.
+\item[H3.] Products of small quantities dropped throughout, including the $\cos\beta$ coupling between the two gimbal axes and the $\Delta T \times$ tilt terms.
+\item[H4.] Spin angle $\psi$ exact throughout; never linearized.
+\item[H5.] Spin rate $r \approx 0$ while differentiating the tilt states; sustained spin re-couples the two tilt channels through the neglected $r$-dependent terms of the Euler-rate kinematics.
+\item[H6.] Hover trim $T_0 = mg$ exactly, so the vertical component is the full thrust to first order; the cosine loss is second order, and the implementation compensates beyond first order via the $1/\cos$ term.
+\item[H7.] No aerodynamic forces or moments.
+\item[H8.] Instantaneous, linear, sign-faithful actuators: no EDF thrust lag, no gimbal actuator dynamics, linear stroke-to-angle linkage over the commanded range.
+\item[H9.] Gimbal pivot directly below the COM at distance $\ell$; lateral COM offsets appear as constant disturbances absorbed by the bias/integrator terms.
+\item[H10.] Rigid body with diagonal inertia and $I_{xx} = I_{yy} = I$, and no gyroscopic coupling from vehicle spin or EDF rotor momentum.
+\end{enumerate}
+
