@@ -1,9 +1,16 @@
 '''main.py
 
    Node:        /trajectory
-   Publish:     /joint_states           sensor_msgs/JointState
-                /pose                   geometry_msgs.msg/PoseStamped
-                /twist                  geometry_msgs.msg/TwistStamped
+   Publish:     /joint_states                   sensor_msgs/JointState
+                /pose                           geometry_msgs.msg/PoseStamped
+                /twist                          geometry_msgs.msg/TwistStamped
+                /visualization_marker_array     visualization_msgs/MarkerArray
+   Subscribe:   /shoot                          std_msgs/Empty
+
+   Settings can be changed while it is running, e.g.
+      ros2 param set /trajectory flight_max 0.9
+   and a ball gets shot at the robot with
+      ros2 topic pub --once /shoot std_msgs/msg/Empty
 
 '''
 
@@ -17,8 +24,11 @@ from asyncio            import Future
 from rclpy.node         import Node
 from geometry_msgs.msg  import PoseStamped, TwistStamped
 from geometry_msgs.msg  import TransformStamped
+from geometry_msgs.msg  import Point, Vector3
 from sensor_msgs.msg    import JointState
-from std_msgs.msg       import Header
+from std_msgs.msg       import Header, ColorRGBA, Empty
+from visualization_msgs.msg import Marker, MarkerArray
+from rcl_interfaces.msg import SetParametersResult
 
 # Grab the Utilities
 from utils.TransformHelpers     import *
@@ -26,6 +36,9 @@ from utils.TrajectoryUtils      import *
 
 # Grab the general fkin from HW5 P6.
 from robots.KinematicChainPlusPlus import KinematicChain, read_HTML
+
+from robots.BallSim import BallStatus
+from robots.Juggler import Juggler
 
 
 #
@@ -78,10 +91,11 @@ class TrajectoryNode(Node):
         self.p0_right_COM, self.R0_right_COM, _, _ = self.chain.fkin_tip_COM_base(self.secondary_frame_right, self.baseframe)
 
         # Define constants needed for COM trajectory
-        self.pcenter_COM = self.p0_COM
-        self.radius_COM  = 0.5
-        self.zamp_COM    = 0
-        self.pstart_COM  = self.pcenter_COM + np.array([self.radius_COM, 0.0, 0.0])
+        self.pcenter_COM = np.zeros(3)
+        #self.radius_COM  = 0.1
+        #self.zamp_COM    = 0
+        #self.pstart_COM  = self.pcenter_COM + np.array([self.radius_COM, 0.0, 0.0])
+        self.pstart_COM  = np.zeros(3)
 
         # Define the constants needed for the hand trajectory
         # self.pcenter_left_COM = self.p0_left_COM
@@ -89,12 +103,29 @@ class TrajectoryNode(Node):
         # self.zamp_left_COM = 0.1
         # self.pstart_left_COM = self.pcenter_left_COM + np.array([self.radius_left_COM, 0.0, 0.0])
 
+        # Juggling starts once the palms are facing up. A ball sits a bit above the hand COM
+        self.t_juggle = 3.0
+        self.palm = np.array([0.0, 0.0, 0.05])
+        self.p_palms = [self.p0_left_COM + self.palm + [0.1, 0.1, 0.1], self.p0_right_COM + self.palm +
+                        [0.1, -0.5, -0.1]]
+        self.v_palms = [np.zeros(3), np.zeros(3)]
+        self.juggler = Juggler(self.p_palms, num_balls=0, dt=0.01)
+        self.events_logged = 0
+        self.colors = [(1.0, 0.2, 0.2), (0.2, 0.8, 0.2), (0.3, 0.5, 1.0), (1.0, 0.9, 0.2),
+                       (1.0, 0.5, 0.0), (0.7, 0.3, 1.0), (0.2, 0.9, 0.9), (1.0, 1.0, 1.0)]
+
         # Define constants needed for inverse kinematics
         self.gamma = 0.05           # gamma for explict SVD based damped inverse
         self.lam_primary = 20       # lambda to calculate xr for primary COM task
         self.lam_secondary = 20     # lambda to calculate xr for secondary COM task
         self.qgoal = self.q0_COM    # tertiary task joint position goal
-        self.lam_tertiary = 5       # effort of returning joints to goal position
+        self.lam_tertiary = 5     # effort of returning joints to goal position
+        w_COM = np.ones(29)
+        # w[0:12] = 25.0 # weight legs so they don't go as crazy
+        self.W_COM = np.diag(1 / np.sqrt(w_COM))
+        w_hands = np.ones(29)
+        w_hands[0:15] = 100.0       # legs and waist are expensive, so the arms do the reaching
+        self.W_hands = np.diag(1 / np.sqrt(w_hands))
 
         # Initialise variables needed for inverse kinematics (updated every loop)
         self.prev_qc = self.q0_COM
@@ -111,7 +142,22 @@ class TrajectoryNode(Node):
         self.pubjoint = self.create_publisher(JointState, '/joint_states', 10)
         self.pubpose  = self.create_publisher(PoseStamped, '/pose', 10)
         self.pubtwist = self.create_publisher(TwistStamped, '/twist', 10)
+        self.pubballs = self.create_publisher(MarkerArray, '/visualization_marker_array', 10)
         self.tfbroad  = tf2_ros.TransformBroadcaster(self)
+        self.subshoot = self.create_subscription(Empty, '/shoot', self.shoot, 1)
+
+        # The settings that can be changed with ros2 param set. Wind only does
+        # anything once drag is more than 0.
+        sim = self.juggler.sim
+        self.settings = {'flight_min': self.juggler, 'flight_max': self.juggler,
+                         'side_spread': self.juggler, 'hold_time': self.juggler,
+                         'respawn': self.juggler,
+                         'drag': sim, 'gust_strength': sim, 'vel_noise': sim}
+        for (name, obj) in self.settings.items():
+            self.declare_parameter(name, getattr(obj, name))
+        self.declare_parameter('wind_x', 0.0)
+        self.declare_parameter('wind_y', 0.0)
+        self.add_on_set_parameters_callback(self.change_settings)
 
         # Wait for a connection to happen.  This isn't necessary, but
         # means we don't start until the rest of the system is ready.
@@ -135,27 +181,37 @@ class TrajectoryNode(Node):
         self.destroy_node()
 
 
+    def change_settings(self, params):
+        for param in params:
+            if param.name == 'wind_x':
+                self.juggler.sim.wind[0] = param.value
+            elif param.name == 'wind_y':
+                self.juggler.sim.wind[1] = param.value
+            elif param.name in self.settings:
+                setattr(self.settings[param.name], param.name, param.value)
+        return SetParametersResult(successful=True)
+
+    def shoot(self, msg):
+        self.juggler.shoot()
+
+
     # Update - send a new joint command every time step.
     def update(self):
         # Increment time.  We do so explicitly to avoid system jitter.
         self.t   = self.t   + self.dt
         self.now = self.now + rclpy.time.Duration(seconds=self.dt)
-        
-        t = fmod(self.t, 11)
+
         ##############################################################
         # COMPUTE THE TRAJECTORY TASKS AT THIS TIME INSTANCE.
 
-        # # Stop everything after 11s - makes the graphing nicer.
-        if self.t > 11.0:
-            self.future.set_result("Trajectory has ended")
-            return
-
         # Decide which phase we are in:
-        if self.t < 3.0:
+        if self.t < self.t_juggle:
             # Approach movement:
-            (s0, s0dot) = goto(self.t, 3.0, 0.0, 1.0)
+            (s0, s0dot) = goto(self.t, self.t_juggle, 0.0, 1.0)
 
             # Use the path variables to compute the primary COM trajectory.
+            #print(self.pstart_COM.size)
+            #print(self.p0_COM.size)
             pd_COM = self.p0_COM[:2] + ((self.pstart_COM - self.p0_COM) * s0)[:2]
             vd_COM = ((self.pstart_COM - self.p0_COM) * s0dot)[:2]
 
@@ -174,24 +230,27 @@ class TrajectoryNode(Node):
             # Pre-compute the path variables.  To show different
             # options, we compute the position path variable using
             # sinusoids and the orientation variable via splines.
-            t1 = (self.t - 3.0) % 8.0
+            t1 = (self.t - self.t_juggle) % 8.0
     
             (theta_COM, thetadot_COM) = goto(t1, 8.0, 0.0, 4*pi)
             # (theta_left_COM, thetadot_left_COM) = goto(t1, 8.0, 0.0, 4*pi)
 
             # Use the path variables to compute the primary COM trajectory.
-            r = self.radius_COM
-            pd_COM = self.pcenter_COM[:2] + np.array([r*cos(theta_COM), r*sin(theta_COM)])
-            vd_COM = np.array([-r*sin(theta_COM), r*cos(theta_COM)]) * thetadot_COM
+            #r = self.radius_COM
+            #pd_COM = self.pcenter_COM[:2] + np.array([r*cos(theta_COM), r*sin(theta_COM)])
+            pd_COM = self.pcenter_COM[:2]
+            vd_COM = np.array([0, 0])
 
-            # calculate the secondary hand trajectory
-            pd_left_COM = self.p0_left_COM
-            vd_left_COM = np.zeros(3)
+            # the hands go where the juggler wants the palms, keeping the palms up
+            (p_left, v_left), (p_right, v_right) = self.juggler.plan(self.t - self.t_juggle)
+
+            pd_left_COM = p_left - self.palm
+            vd_left_COM = v_left
             nd_left_COM = np.array([0, 0, -1])
             wd_left_COM = np.array([0, 0, 0])
 
-            pd_right_COM = self.p0_right_COM
-            vd_right_COM = np.zeros(3)
+            pd_right_COM = p_right - self.palm
+            vd_right_COM = v_right
             nd_right_COM = np.array([0, 0, 1])
             wd_right_COM = np.array([0, 0, 0])
 
@@ -226,9 +285,11 @@ class TrajectoryNode(Node):
         # using the appropriate Jacobian inverses based on GeneralizedInverse handout section 3
         Jv_COM_inv = self.SVD_inverse(Jv_COM, self.gamma)
         qcdot_COM = Jv_COM_inv @ xrdot_COM
+        
         # Daniel Nov 11 class notes to calculate the optimal qdot for secondary
         J_handsstar = J_hands @ (np.eye(self.dofs) - Jv_COM_inv @ Jv_COM)
-        qcdot_hands = self.SVD_inverse(J_handsstar, self.gamma) @ (xrdot_hands - J_hands @ Jv_COM_inv @ xrdot_COM)
+        qcdot_hands = self.W_hands @ self.SVD_inverse(J_handsstar @ self.W_hands, self.gamma) @ (xrdot_hands - J_hands @ Jv_COM_inv @ xrdot_COM)
+
         # Using the less efficient but more readable version of the equation
         qcdot_primary_secondary = qcdot_COM + (np.eye(self.dofs) - Jv_COM_inv @ Jv_COM) @ qcdot_hands
 
@@ -248,6 +309,27 @@ class TrajectoryNode(Node):
         self.prev_nd_left_COM = nd_left_COM
         self.prev_pd_right_COM = pd_right_COM
         self.prev_nd_right_COM = nd_right_COM
+
+        # Move the balls. The juggler needs where the palms really are and how fast they are
+        # really going (a ball is thrown with the hand's velocity), so redo the fkin with the new qc
+        if self.t >= self.t_juggle:
+            self.chain.update_fkin_variables(qc)
+            palms = []
+            for k, frame in enumerate((self.secondary_frame_left, self.secondary_frame_right)):
+                p_hand, _, _, _ = self.chain.fkin_tip_COM_base(frame, self.baseframe)
+                p = p_hand + self.palm
+                # (p - p_last) / dt is the average velocity over the last cycle, so it is half a
+                # cycle old. Use the one before as well to extrapolate to now.
+                v = (p - self.p_palms[k]) / self.dt
+                palms.append((p, 1.5 * v - 0.5 * self.v_palms[k]))
+                self.p_palms[k] = p
+                self.v_palms[k] = v
+            self.juggler.advance(self.t - self.t_juggle, palms)
+
+            for (t_event, what, ball, hand, extra) in self.juggler.events[self.events_logged:]:
+                if what == 'drop':
+                    self.get_logger().info("t = %.2f: dropped ball %d (%s)" % (self.t, ball, extra))
+            self.events_logged = len(self.juggler.events)
 
         # Arbitrary outputs for publishers
         Rd = np.eye(3)
@@ -276,6 +358,25 @@ class TrajectoryNode(Node):
             header=header,
             child_frame_id='desired',
             transform=Transform_from_Rp(Rd,pd)))
+
+        # Balls as spheres in RVIZ. Balls that are gone get deleted.
+        sim = self.juggler.sim
+        diameter = 2 * sim.radius
+        markers = MarkerArray()
+        for i in range(sim.num_balls):
+            marker = Marker(header=header, ns='balls', id=i, type=Marker.SPHERE)
+            if sim.state[i] == BallStatus.GONE:
+                marker.action = Marker.DELETE
+            else:
+                (x, y, z) = sim.p[i].tolist()
+                (red, green, blue) = self.colors[i % len(self.colors)]
+                marker.action = Marker.ADD
+                marker.pose.position = Point(x=x, y=y, z=z)
+                marker.pose.orientation.w = 1.0
+                marker.scale = Vector3(x=diameter, y=diameter, z=diameter)
+                marker.color = ColorRGBA(r=red, g=green, b=blue, a=1.0)
+            markers.markers.append(marker)
+        self.pubballs.publish(markers)
 
     # def tip_COM_6DoF_fkin(self, tipframe, prev_pd_tip_COM, prev_Rd_tip_COM, vd_tip_COM, wd_tip_COM):
     #     """ For a given tip frame's COM, its previous desired position and orientation, and its current desired
