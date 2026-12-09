@@ -115,7 +115,7 @@ class TrajectoryNode(Node):
                        (1.0, 0.5, 0.0), (0.7, 0.3, 1.0), (0.2, 0.9, 0.9), (1.0, 1.0, 1.0)]
 
         # Define constants needed for inverse kinematics
-        self.gamma = 0.05           # gamma for explict SVD based damped inverse
+        self.gamma = 0.01           # gamma for explict SVD based damped inverse
         self.lam_primary = 20       # lambda to calculate xr for primary COM task
         self.lam_secondary = 20     # lambda to calculate xr for secondary COM task
         self.qgoal = self.q0_COM    # tertiary task joint position goal
@@ -216,13 +216,15 @@ class TrajectoryNode(Node):
             vd_COM = ((self.pstart_COM - self.p0_COM) * s0dot)[:2]
 
             # calculate the secondary hand trajectory
-            pd_left_COM = self.p0_left_COM
-            vd_left_COM = np.zeros(3)
+            #self.p_palms = [self.p0_left_COM + self.palm + [0.1, 0.1, 0.1], self.p0_right_COM + self.palm +
+                        #[0.1, -0.5, -0.1]]
+            pd_left_COM = (1-s0) * self.p0_left_COM + s0 * self.p_palms[0]
+            vd_left_COM = s0dot * (self.p_palms[0] - self.p0_left_COM)
             nd_left_COM = np.array([0, cos(pi/2 * s0), -sin(pi/2 * s0)])   #rotate from palm in to palm up (-z)
             wd_left_COM = np.array([0, -pi/2 * s0dot * sin(pi/2 * s0), -pi/2 * s0dot * cos(pi/2 * s0)])
 
-            pd_right_COM = self.p0_right_COM
-            vd_right_COM = np.zeros(3)
+            pd_right_COM = (1-s0) * self.p0_right_COM + s0 * self.p_palms[1]
+            vd_right_COM = s0dot * (self.p_palms[1] - self.p0_right_COM)
             nd_right_COM = np.array([0, cos(pi/2 * s0), sin(pi/2 * s0)])   #rotate from palm in to palm up (+z)
             wd_right_COM = np.array([0, -pi/2 * s0dot * sin(pi/2 * s0), pi/2 * s0dot * cos(pi/2 * s0)])
 
