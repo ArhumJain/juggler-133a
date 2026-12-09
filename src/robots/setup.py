@@ -39,6 +39,8 @@ setup(
     entry_points={
           'console_scripts': [
               'main = robots.main:main',
+              'balls = robots.balls:main',
+              'gui = robots.gui:main',
           ],
       },
 )
