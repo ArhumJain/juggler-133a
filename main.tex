@@ -188,6 +188,10 @@ The reference rates add feedback with scalar gain \(\lambda_s=20\,\mathrm{s}^{-1
 \end{align}
 The angular feedback axis turns the current normal toward the desired normal,
 with magnitude proportional to the sine of the angle between them.
+During the approach, the current trajectory generator supplies
+\(\inframe{\dot n_{d,h}}{B}\) directly in the angular feedforward term.
+The cross product above gives the angular rate required by the pointing
+Jacobian. During juggling the desired direction is fixed and this rate is zero.
 
 For the right hand, take the desired palm-up orientation reached by a
 \(+90^\circ\) rotation about the base \(x\)-axis from aligned axes.
@@ -241,7 +245,7 @@ displacement from neutral.
 For a Jacobian \(J\in\mathbb R^{m\times29}\), the thin singular value
 decomposition is \(J=USV^T\), where \(U,S\in\mathbb R^{m\times m}\) and
 \(V\in\mathbb R^{29\times m}\). Here \(m=2,10,12\) for the primary,
-effective hand, and combined Jacobians, respectively. Each diagonal entry
+weighted effective hand, and combined Jacobians, respectively. Each diagonal entry
 \(s_i\) of \(S\) receives a scalar inverse gain \(g(s_i)\),
 yielding \(J^{\dagger}\in\mathbb R^{29\times m}\).
 \begin{equation}
@@ -252,29 +256,40 @@ yielding \(J^{\dagger}\in\mathbb R^{29\times m}\).
   s^3/\gamma^4, & \gamma/3<s\leq\gamma,\\
   0, & 0\leq s\leq\gamma/3,
  \end{cases}
- \qquad \gamma=0.05 .
+ \qquad \gamma=0.01 .
 \end{equation}
 The reciprocal recovers the requested velocity component in well-conditioned
 directions. As a singular value falls below \(\gamma\), its inverse gain
 decreases cubically and is set to zero at the lower cutoff. This bounds the
-gain by \(1/\gamma=20\), limiting the joint speeds requested in response to
+gain by \(1/\gamma=100\), limiting the joint speeds requested in response to
 task velocities near a singularity.
 
 \subsection{Task priority}
 
-We first solve for the center-of-mass motion, then compute how much hand
-velocity that motion already produces.
+The primary solve gives all joints equal weight. Its joint velocity
+\(\dot q_p\) also moves the hands by \(J_s\dot q_p\), so the secondary
+task needs to supply only the residual \(r_s\),
 \begin{align}
- \dot q_p &= J_p^{\dagger}\inframe{\dot x_{r,p}}{B}, & N_p &= I_{29}-J_p^{\dagger}J_p,\\
- J_s^* &= J_sN_p, &
- \dot q_{ps} &= \dot q_p+
- N_p(J_s^*)^{\dagger}\bigl(\dot{x}_{r,s}-J_s\dot q_p\bigr).
+ \dot q_p &= J_p^{\dagger}\inframe{\dot x_{r,p}}{B}, &
+ N_p &= I_{29}-J_p^{\dagger}J_p,\\
+ r_s &= \dot x_{r,s}-J_s\dot q_p, &
+ J_s^* &= J_sN_p .
 \end{align}
-The joint velocities \(\dot q_p,\dot q_{ps},\dot q_c\) each have 29 entries.
-The identity \(I_{29}\) and the filters \(N_p,N_{ps}\) are \(29\times29\).
-The difference in parentheses is the hand velocity still required after the
-primary motion. The effective Jacobian \(J_s^*\in\mathbb R^{10\times29}\) describes how much of this
-residual can be supplied through \(N_p\).
+Here \(J_s^*\in\mathbb R^{10\times29}\) maps a joint-rate correction to
+the hand velocity it produces after the primary filter \(N_p\).
+
+To favor reaching with the arms, we assign a joint weight of 100 to each
+of the 12 leg and three waist joints and a weight of one to each of the
+14 arm joints. In the robot's joint order the scaling matrix is
+\(W=\operatorname{diag}(0.1 I_{15},I_{14})\), with
+\(W_{ii}=1/\sqrt{w_i}\). Writing the correction as \(Wz\) makes a given
+leg or waist rate cost 100 times as much as the same arm rate in the
+squared norm \(\|z\|^2\). The controller applies the damped inverse to
+the scaled Jacobian, then maps the solution back to joint rates,
+\begin{equation}
+ \dot q_{ps}=\dot q_p+N_p W(J_s^*W)^{\dagger}r_s .
+\end{equation}
+The weights act on joint motion and give both hands equal task priority.
 
 Finally, we use the combined Jacobian to filter a joint velocity directed
 toward the neutral posture and integrate the resulting command.
