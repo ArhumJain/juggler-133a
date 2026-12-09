@@ -24,6 +24,7 @@
 '''
 
 import numpy as np
+import math
 
 from enum import IntEnum
 
@@ -35,8 +36,22 @@ class BallStatus(IntEnum):
     GROUND = 3
     GONE = 4
 
-GRAVITY = np.array([0.0, 0.0, -9.81])
+GRAVITY = np.array([0.0, 0.0, -9.81 / 4])    # a quarter of real gravity so it is easier to watch
 
+def predict_landing(p, v, z_catch) -> tuple[float, np.ndarray] | None:
+    """returns (time, position) the ball comes back down to z_catch. None if it won't
+       we solve z_catch = z + v_z * t + 0.5 * g * t^2 => determinant < 0 returns None
+       determinant >= 0 return the later t if positive, else None
+    """
+    det = v[2] ** 2 - 4 * GRAVITY[2] * 0.5 * (p[2] - z_catch)
+    if det < 0:
+        return None
+
+    later_t = (-v[2] - math.sqrt(det)) / GRAVITY[2]
+    if later_t < 0:
+        return None
+
+    return (later_t, p + v * later_t + 0.5 * GRAVITY * later_t ** 2)
 
 def launch_velocity(p0, pf, T):
     return (pf - p0) / T - 0.5 * GRAVITY * T
@@ -77,6 +92,15 @@ class BallSim():
         self.gust_time = 1.0
         self.gust = np.zeros(3)
 
+    def add_ball(self):
+        """Adds one more ball and returns its number. Like the others it starts out held at the origin."""
+        self.p = np.vstack([self.p, np.zeros(3)])
+        self.v = np.vstack([self.v, np.zeros(3)])
+        self.state.append(BallStatus.HELD)
+        self.ground_time = np.append(self.ground_time, 0.0)
+        self.num_balls += 1
+        return self.num_balls - 1
+
     def hold(self, i, p):
         """Ball i is held at position p. Used for catching a ball, and for moving
         a ball that is already held.
@@ -102,7 +126,7 @@ class BallSim():
         """
         self.gust[:2] += -self.gust[:2] * (dt/self.gust_time) + self.gust_strength * np.sqrt(2 * dt / self.gust_time) * self.rng.standard_normal(2)
 
-        flying = np.array([int(BallStatus.FLYING) <= s <= int(BallStatus.GROUND) for s in self.state])
+        flying = np.array([int(BallStatus.FLYING) <= s <= int(BallStatus.GROUND) for s in self.state], dtype=bool)
         a = GRAVITY + self.drag * (self.wind + self.gust - self.v)
         self.p[flying] += self.v[flying] * dt + 0.5 * a[flying] * dt**2
         self.v[flying] += a[flying] * dt
@@ -127,9 +151,4 @@ class BallSim():
                     if self.state[i] == BallStatus.DROPPED and self.v[i, 2] < self.rest_speed:
                         self.state[i] = BallStatus.GROUND
                         self.ground_time[i] = 0
-
-
-
-                
-            
 
