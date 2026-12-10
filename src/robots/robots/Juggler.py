@@ -171,8 +171,8 @@ class Juggler:
         if self.held[h] is None:
             return self.hands[h].p, t
         if self.release[h] is None:
-            return self.p_home[h], t + self.min_hold + self.stroke_time
-        return self.p_home[h], self.release[h] * self.dt + self.stroke_time
+            return self.hands[h].p, t + self.min_hold + self.stroke_time
+        return self.hands[h].p, self.release[h] * self.dt + self.stroke_time
 
     def can_catch(self, h, start, balls, margin=0.0):
         """Can hand h catch these balls one after the other, starting from start = (where, when)?
@@ -189,8 +189,8 @@ class Juggler:
             if t_free + 1.5 * d / self.hand_speed + margin > t_land:
                 return None, 'hand occupied' if full else 'too late'
             moved += d
-            # now it is holding this one, so it has to throw it before the next catch
-            p = self.p_home[h]
+            # now it is holding this one, so it has to throw it (from right there) before the next catch
+            p = p_land
             t_free = t_land + self.min_hold + self.stroke_time
             full = True
         return moved, None
@@ -279,14 +279,14 @@ class Juggler:
         throw like that the hand hangs on to the ball and tries again next cycle, unless
         it needs to be empty for a catch.
         """
-        home = self.p_home[h]
+        p_rel = self.hands[h].p.copy()      # the ball is thrown from where the hand is holding it
         ts = max(self.stroke_time, self.dt)
 
         # usually let go after hold_time, sooner if this hand has another ball to catch
         n_rel = n + round(self.hold_time / self.dt)
         nxt = self.next_catch(h)
         if nxt is not None:
-            t_leave = nxt[1] - self.margin - ts - 1.5 * np.linalg.norm(nxt[2] - home) / self.hand_speed
+            t_leave = nxt[1] - self.margin - ts - 1.5 * np.linalg.norm(nxt[2] - p_rel) / self.hand_speed
             n_rel = min(n_rel, int(np.floor(t_leave / self.dt)))
         # but never sooner than min_hold, and the wind up has to fit in before
         n_rel = max(n_rel, n + round(self.min_hold / self.dt), n + round(ts / self.dt) + 1)
@@ -294,7 +294,7 @@ class Juggler:
 
         balls = self.coming()
         starts = [self.hand_free(0, t), self.hand_free(1, t)]
-        starts[h] = (home, t_rel + ts)
+        starts[h] = (p_rel, t_rel + ts)
         before, _ = self.share_out(balls, starts, self.margin)
 
         # a few random throws first, then straight ones over the whole range of flight times
@@ -320,11 +320,11 @@ class Juggler:
                 return
             self.events.append((t, 'forced', self.held[h], h, None))
 
-        # wind up, release at home with velocity v, follow through
-        v = launch_velocity(home, aim, T)
-        self.hands[h].go(home - 0.5 * v * ts, np.zeros(3), t_rel - ts)
-        self.hands[h].then(home, v, t_rel)
-        self.hands[h].then(home + 0.5 * v * ts, np.zeros(3), t_rel + ts)
+        # wind up, release at p_rel with velocity v, follow through
+        v = launch_velocity(p_rel, aim, T)
+        self.hands[h].go(p_rel - 0.5 * v * ts, np.zeros(3), t_rel - ts)
+        self.hands[h].then(p_rel, v, t_rel)
+        self.hands[h].then(p_rel + 0.5 * v * ts, np.zeros(3), t_rel + ts)
         self.release[h] = n_rel
         self.thrown[h] = (self.held[h], t_rel + T, aim)
 

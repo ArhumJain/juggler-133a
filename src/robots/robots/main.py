@@ -290,7 +290,18 @@ class TrajectoryNode(Node):
         
         # Daniel Nov 11 class notes to calculate the optimal qdot for secondary
         J_handsstar = J_hands @ (np.eye(self.dofs) - Jv_COM_inv @ Jv_COM)
+
         qcdot_hands = self.W_hands @ self.SVD_inverse(J_handsstar @ self.W_hands, self.gamma) @ (xrdot_hands - J_hands @ Jv_COM_inv @ xrdot_COM)
+
+        # Manipulability of each hand, from the SVD of the Jacobian the hand task actually
+        # inverts (COM held still, joints weighted). Each singular value is scaled by how much
+        # of it survives the damped inverse, then the position rows of a hand give its ellipsoid
+        U, S, _ = np.linalg.svd(J_handsstar @ self.W_hands, full_matrices=False)
+        keep = np.array([self.damping(s, self.gamma) for s in S])
+        self.ellipsoids = []
+        for rows in (slice(0, 3), slice(5, 8)):
+            lengths, axes = np.linalg.eigh(U[rows] @ np.diag((S * keep)**2) @ U[rows].T)
+            self.ellipsoids.append((axes, np.sqrt(np.maximum(lengths, 0))))
 
         # Using the less efficient but more readable version of the equation
         qcdot_primary_secondary = qcdot_COM + (np.eye(self.dofs) - Jv_COM_inv @ Jv_COM) @ qcdot_hands
@@ -378,6 +389,20 @@ class TrajectoryNode(Node):
                 marker.scale = Vector3(x=diameter, y=diameter, z=diameter)
                 marker.color = ColorRGBA(r=red, g=green, b=blue, a=1.0)
             markers.markers.append(marker)
+
+        # Manipulability ellipsoid at each hand (drawn at 0.6 m per unit of singular value).
+        # The colour follows the thinnest axis: green at 0.1 or more, red as it goes to zero.
+        for k, (p, (axes, lengths)) in enumerate(zip((pd_left_COM, pd_right_COM), self.ellipsoids)):
+            if np.linalg.det(axes) < 0:
+                axes = axes * np.array([1, 1, -1])
+            (x, y, z) = np.maximum(0.6 * lengths, 0.001).tolist()
+            marker = Marker(header=header, ns='manipulability', id=k, type=Marker.SPHERE)
+            marker.action = Marker.ADD
+            marker.pose = Pose_from_Rp(axes, p)
+            marker.scale = Vector3(x=x, y=y, z=z)
+            good = min(lengths[0] / 0.1, 1.0)
+            marker.color = ColorRGBA(r=1.0 - good, g=good, b=0.0, a=0.3)
+            markers.markers.append(marker)
         self.pubballs.publish(markers)
 
     # def tip_COM_6DoF_fkin(self, tipframe, prev_pd_tip_COM, prev_Rd_tip_COM, vd_tip_COM, wd_tip_COM):
@@ -440,6 +465,16 @@ class TrajectoryNode(Node):
 
         J_SVDinv = VT.T @ np.diag(S_SVDinv) @ U.T
         return J_SVDinv
+
+    def damping(self, s, gamma):
+        """Fraction of a task velocity that gets through SVD_inverse along a direction with
+        singular value s. This is s * (the inverted singular value), so 1 when nothing is damped"""
+        if s > gamma:
+            return 1.0
+        elif s > gamma/3:
+            return s**4/gamma**4
+        else:
+            return 0.0
 
 
 #
