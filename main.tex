@@ -130,6 +130,21 @@
 
 \maketitle
 
+\section{Tasks and Organization}
+
+Our objective is a humanoid that juggles balls whose paths are noisy and
+uncertain. We generate balls arriving from random directions with throw noise, drag, and
+wind gusts perturbing their flight. The robot's task is to catch as best as possible and
+juggle the balls in its control. We treat the right foot of the 29-joint Unitree G1 as fixed
+to the ground and express every task in its frame \(B\). The controller
+tracks three tasks in strict priority order. The primary task (2 coordinates)
+holds the horizontal position of the whole-body center of mass at the origin
+of \(B\), above the supporting foot. The secondary task (10 coordinates)
+places both hands to catch and throw, each with three coordinates for the
+position of the hand link's center of mass and two for the direction its palm
+faces. The tertiary task (29 coordinates) draws every joint toward its zero
+angle.
+
 \section{Kinematic Chain}
 The development/computation for our 29-DOF humanoid robot begins with processing the URDF and all the links/joints. The URDF strictly orders children joints/links after parent joint/links which we leverage in storing and assigning transforms to each frame in the linkage.
 

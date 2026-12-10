@@ -1,6 +1,6 @@
 # Fdb version 4
-["pdflatex"] 1796861795.36039 "/Users/arhumjain/Documents/Caltech/fall26-27/ee133a/juggler-133a/main.tex" "main.pdf" "main" 1796861795.84524 0
-  "/Users/arhumjain/Documents/Caltech/fall26-27/ee133a/juggler-133a/main.tex" 1796861794.61978 87517 71dd3faa5eec8eb94398d363caffa9bf ""
+["pdflatex"] 1796865292.40822 "/Users/arhumjain/Documents/Caltech/fall26-27/ee133a/juggler-133a/main.tex" "main.pdf" "main" 1796865292.93145 0
+  "/Users/arhumjain/Documents/Caltech/fall26-27/ee133a/juggler-133a/main.tex" 1796865292.27271 88431 2f58f6e17aae019d76278ebdb793f5f5 ""
   "/opt/local/etc/texmf/texmf.cnf" 1773776339.81874 41850 37e996b0735230f3ded2723d30df058b ""
   "/opt/local/share/texmf-texlive/fonts/enc/dvips/base/8r.enc" 1520408169 4850 80dc9bab7f31fb78a000ccfed0e27cab ""
   "/opt/local/share/texmf-texlive/fonts/tfm/adobe/helvetic/phvb8r.tfm" 1520408957 4484 b828043cbd581d289d955903c1339981 ""
@@ -119,9 +119,9 @@
   "/opt/local/var/db/texmf/fonts/map/pdftex/updmap/pdftex.map" 1747346969 27776 64bb6115a659a852626f080a5f9b3db3 ""
   "/opt/local/var/db/texmf/web2c/pdftex/pdflatex.fmt" 1773776626 2236178 d901e9d168172d25a86ba7a38cfb857a ""
   "AAS.cls" 1796838829.32672 27247 2c0100517aa64683fc90b7dce58a825f ""
-  "main.aux" 1796861795.77194 2105 2bfdf16cae54a2747f98b831adabd10d "pdflatex"
-  "main.out" 1796861795.77252 2326 d91a5a5db4e3ec741b50784e7f9bdbf4 "pdflatex"
-  "main.tex" 1796861794.61978 87517 71dd3faa5eec8eb94398d363caffa9bf ""
+  "main.aux" 1796865292.85318 2211 01b2c320c4c71e160c79aa5f9fd6a4e9 "pdflatex"
+  "main.out" 1796865292.85391 2488 5134c1b75d30408387302692e6363820 "pdflatex"
+  "main.tex" 1796865292.27271 88431 2f58f6e17aae019d76278ebdb793f5f5 ""
   (generated)
   "main.aux"
   "main.log"

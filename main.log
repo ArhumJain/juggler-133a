@@ -1,4 +1,4 @@
-This is pdfTeX, Version 3.141592653-2.6-1.40.29 (TeX Live 2026/MacPorts 2026.78235_0) (preloaded format=pdflatex 2026.3.17)  9 DEC 2026 16:16
+This is pdfTeX, Version 3.141592653-2.6-1.40.29 (TeX Live 2026/MacPorts 2026.78235_0) (preloaded format=pdflatex 2026.3.17)  9 DEC 2026 17:14
 entering extended mode
  restricted \write18 enabled.
  %&-line parsing enabled.
@@ -432,13 +432,13 @@ LaTeX Font Info:    Trying to load font information for T1+phv on input line 13
 (/opt/local/share/texmf-texlive/tex/latex/psnfss/t1phv.fd
 File: t1phv.fd 2020/03/25 scalable font definitions for T1/phv.
 )
-LaTeX Font Info:    Trying to load font information for U+msa on input line 144
+LaTeX Font Info:    Trying to load font information for U+msa on input line 139
 .
 
 (/opt/local/share/texmf-texlive/tex/latex/amsfonts/umsa.fd
 File: umsa.fd 2013/01/14 v3.01 AMS symbols A
 )
-LaTeX Font Info:    Trying to load font information for U+msb on input line 144
+LaTeX Font Info:    Trying to load font information for U+msb on input line 139
 .
 
 (/opt/local/share/texmf-texlive/tex/latex/amsfonts/umsb.fd
@@ -453,16 +453,16 @@ LaTeX2e <2025-11-01>
 L3 programming layer <2026-01-19>
  ***********
 Package rerunfilecheck Info: File `main.out' has not changed.
-(rerunfilecheck)             Checksum: D91A5A5DB4E3EC741B50784E7F9BDBF4;2326.
+(rerunfilecheck)             Checksum: 5134C1B75D30408387302692E6363820;2488.
  ) 
 Here is how much of TeX's memory you used:
- 12222 strings out of 469515
- 190154 string characters out of 5469935
+ 12224 strings out of 469515
+ 190178 string characters out of 5469935
  606747 words of memory out of 5000000
- 40648 multiletter control sequences out of 15000+600000
+ 40649 multiletter control sequences out of 15000+600000
  663456 words of font info for 86 fonts, out of 8000000 for 9000
  14 hyphenation exceptions out of 8191
- 75i,21n,79p,422b,469s stack positions out of 10000i,1000n,20000p,200000b,200000s
+ 75i,21n,79p,422b,470s stack positions out of 10000i,1000n,20000p,200000b,200000s
 </opt/local/share/texmf-texlive/fonts/type1/public/amsfonts/cm/cmex10.pfb></o
 pt/local/share/texmf-texlive/fonts/type1/public/amsfonts/cm/cmmi10.pfb></opt/lo
 cal/share/texmf-texlive/fonts/type1/public/amsfonts/cm/cmmi8.pfb></opt/local/sh
@@ -475,10 +475,10 @@ public/amsfonts/symbols/msbm10.pfb></opt/local/share/texmf-texlive/fonts/type1/
 urw/helvetic/uhvb8a.pfb></opt/local/share/texmf-texlive/fonts/type1/urw/times/u
 tmb8a.pfb></opt/local/share/texmf-texlive/fonts/type1/urw/times/utmr8a.pfb></op
 t/local/share/texmf-texlive/fonts/type1/urw/times/utmri8a.pfb>
-Output written on main.pdf (8 pages, 174778 bytes).
+Output written on main.pdf (8 pages, 176416 bytes).
 PDF statistics:
- 218 PDF objects out of 1000 (max. 8388607)
- 180 compressed objects within 2 object streams
- 60 named destinations out of 1000 (max. 500000)
- 105 words of extra memory for PDF output out of 10000 (max. 10000000)
+ 223 PDF objects out of 1000 (max. 8388607)
+ 185 compressed objects within 2 object streams
+ 61 named destinations out of 1000 (max. 500000)
+ 113 words of extra memory for PDF output out of 10000 (max. 10000000)
 
