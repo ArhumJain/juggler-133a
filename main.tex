@@ -9,9 +9,14 @@
 \usepackage[T1]{fontenc} % proper rendering of accented characters in author names
 \usepackage{bm}
 \usepackage{amsmath}
-\usepackage{arydshln}
-\newcommand{\inframe}[2]{{}^{#2}\!\vert{#1}}
-\newcommand{\taskstack}[2]{\left[\begin{array}{c}#1\\ \hdashline #2\end{array}\right]}
+\newcommand{\inframe}[2]{{}^{#2}\vert\mkern1mu{#1}}
+% Two stacked blocks split by a dashed rule. Built from TeX primitives rather than
+% arydshln's \hdashline: AAS.cls loads tabls, and the two packages cannot share array
+% rows (the rows collapse onto the rule, and \\[length] stops compiling in every array).
+\newcommand{\taskdivider}{\cleaders\hbox to 5pt{\hss\vrule height 0.4pt width 2.5pt\hss}\hfill}
+\newcommand{\taskstack}[2]{\left[\vcenter{\offinterlineskip
+  \halign{\hskip\arraycolsep\hfil$##\mathstrut$\hfil\hskip\arraycolsep\cr
+    #1\cr\noalign{\vskip 3pt}\omit\taskdivider\cr\noalign{\vskip 3pt}#2\cr}}\right]}
 \usepackage{amssymb}     % \checkmark, used in Table~\ref{tab:testbed-capabilities}
 \usepackage[hidelinks, pdfstartview=FitV]{hyperref} % links live but invisible, per proceedings look
 \usepackage{overcite}    % AAS house style: superscript numeric citations
@@ -125,6 +130,313 @@
 
 \maketitle
 
+\section{Kinematic Chain}
+The development/computation for our 29-DOF humanoid robot begins with processing the URDF and all the links/joints. The URDF strictly orders children joints/links after parent joint/links which we leverage in storing and assigning transforms to each frame in the linkage.
+
+The processing has three stages. At startup, the URDF is reduced to a list of
+joints, the mass properties of each link, and the set of joints that move each
+link. Once per control cycle, we loop over the joint list to compute the
+pose of every link and the position and axis of every joint with respect to the pelvis frame. The position,
+orientation, and Jacobians of any link, and of the whole-body center of mass,
+are then assembled from the results of that loop and re-expressed relative to
+the right foot which we choose to define as the origin of our "world frame".
+
+We denote Frame \(0\) as the pelvis which is the root of the linkage, and frame \(B\) as the
+right foot.
+\subsection{URDF Processing}
+
+The URDF describes the robot as a tree of 40 links connected
+by 39 joints which are rooted at the pelvis. There are 29 revolute and 10
+fixed joints.
+
+Because the linkage is a tree, every link other than the pelvis is the child
+of exactly one joint. We therefore identify a joint by its child link \(\ell\)
+and denote \(\ell'\) for its parent link. For each joint we store both link
+names and the constant transform \(T_{\mathrm{shift},\ell}\in\mathbb R^{4\times4}\)
+that locates the joint in the frame of \(\ell'\). The frame of \(\ell\) is
+attached to the joint and rotates with it, so \(T_{\mathrm{shift},\ell}\) is also the pose of
+\(\ell\) relative to \(\ell'\) at zero joint angle. For a revolute joint we
+additionally store its unit norm axis \(\inframe{u_i}{\ell}\in\mathbb R^3\), whose
+components in the frame of \(\ell\) are constant.
+
+The revolute joints are numbered \(i=0,\dots,28\) in the order in which they
+appear in the URDF. This order defines the entries of the joint vector
+\(q\in\mathbb R^{29}\) and the columns of every Jacobian we use.
+
+For each link with inertial data we store its mass \(m_\ell\) and the position
+\(\inframe{p_{\mathrm{COM},\ell}}{\ell}\in\mathbb R^3\) of its center of mass, which is
+constant in the link's own frame. This covers 36 links. The remaining four are
+massless frames in the URDF that represent sensor locations that we don't use.
+
+\subsection{Joint chains}
+
+The humanoid has multiple sub trees of linkages, so we cannot
+cleanly traverse a single ordered list of joints to determine their transforms
+with respect to the root. Instead, each link \(\ell\) is given the set
+\(\mathcal K_\ell\subseteq\{0,\dots,28\}\) of revolute joints on the path from
+the pelvis to \(\ell\). This represents the transformation chain
+of that link as if that link were the tip of a n-DOF kinematic arm with the fixed base as the root (pelvis).
+These are exactly the joints whose motion moves
+\(\ell\) relative to the pelvis. The sets are built in one pass over the joint
+list, starting from \(\mathcal K_0=\emptyset\) for the pelvis,
+\begin{equation}
+ \mathcal K_\ell=
+ \begin{cases}
+  \mathcal K_{\ell'}\cup\{i\}, & \text{if the joint into }\ell\text{ is revolute joint }i,\\
+  \mathcal K_{\ell'}, & \text{if it is fixed.}
+ \end{cases}
+\end{equation}
+The pass relies on the ordering of the URDF: \(\mathcal K_{\ell'}\) already
+exists when the joint into \(\ell\) is reached. The URDF format does not
+require this ordering, but the given URDF satisfies it which makes processing the file simple and
+allows us to leverage utility processing code that is already written. For an example, the chain of
+the right foot holds the six joints of the right leg, and the chain of each
+hand holds ten joints, three in the waist and seven in its arm.
+
+\subsection{Forward pass}
+
+Given a joint vector \(q\), one loop over the joint list
+computes the pose of every link in the pelvis frame. The pelvis has
+\(\inframe{T_0}{0}=I_4\), and each joint extends the pose of its parent link,
+\begin{equation}
+ \inframe{T_\ell}{0}=
+ \begin{cases}
+  \inframe{T_{\ell'}}{0}\,T_{\mathrm{shift},\ell}
+  \begin{bmatrix}\operatorname{Rot}(\inframe{u_i}{\ell},q_i)&0_3\\0_3^T&1\end{bmatrix},
+   & \text{revolute joint }i,\\
+  \inframe{T_{\ell'}}{0}\,T_{\mathrm{shift},\ell}, & \text{fixed joint,}
+ \end{cases}
+\end{equation}
+where \(\operatorname{Rot}(u,\theta)\in\mathbb R^{3\times3}\) is the rotation
+by angle \(\theta\) about the unit norm axis \(u\). The ordering of the URDF again
+guarantees that \(\inframe{T_{\ell'}}{0}\) is available when it is needed in the traversal.
+Each pose is separated as a rotation and the position of the frame origin,
+\begin{equation}
+ \inframe{T_\ell}{0}=
+ \begin{bmatrix}\inframe{R_\ell}{0}&\inframe{p_\ell}{0}\\0_3^T&1\end{bmatrix},
+ \qquad \inframe{R_\ell}{0}\in\mathbb R^{3\times3},\quad
+ \inframe{p_\ell}{0}\in\mathbb R^3 ,
+\end{equation}
+where \(\inframe{R_\ell}{0}\) rotates link frame coordinates into pelvis frame coordinates.
+During the loop we also store, for each revolute joint \(i\) with child link
+\(\ell\), the position of the joint and its rotational axis in the
+pelvis frame,
+\begin{equation}
+ \inframe{r_i}{0}=\inframe{p_\ell}{0},\qquad
+ \inframe{u_i}{0}=\inframe{R_\ell}{0}\,\inframe{u_i}{\ell}.
+\end{equation}
+The loop runs once per control cycle and gives us dictionaries for every link and joint mapping to
+\(\inframe{T_\ell}{0}\), \(\inframe{r_i}{0}\), and \(\inframe{u_i}{0}\).
+
+\subsection{Link position, orientation, and Jacobians}
+
+The tasks track the position of the center of mass of a link rather than the origin of its
+frame. The position of the COM comes from the link pose and the offset associated with the link in the URDF.
+\begin{equation}
+ \inframe{p_{\mathrm{COM},\ell}}{0}=\inframe{p_\ell}{0}
+ +\inframe{R_\ell}{0}\,\inframe{p_{\mathrm{COM},\ell}}{\ell},
+\end{equation}
+and the orientation of the link is \(\inframe{R_\ell}{0}\). The translational
+and angular Jacobians \(\inframe{J_{v,\mathrm{COM},\ell}}{0}\) and
+\(\inframe{J_{\omega,\ell}}{0}\) are each \(3\times29\). Writing \([J]_i\) for
+column \(i\) of \(J\),
+\begin{align}
+ \bigl[\inframe{J_{v,\mathrm{COM},\ell}}{0}\bigr]_i&=
+ \begin{cases}
+  \inframe{u_i}{0}\times\bigl(\inframe{p_{\mathrm{COM},\ell}}{0}-\inframe{r_i}{0}\bigr),
+   & i\in\mathcal K_\ell,\\
+  0_3, & i\notin\mathcal K_\ell,
+ \end{cases}\\
+ \bigl[\inframe{J_{\omega,\ell}}{0}\bigr]_i&=
+ \begin{cases}
+  \inframe{u_i}{0}, & i\in\mathcal K_\ell,\\
+  0_3, & i\notin\mathcal K_\ell.
+ \end{cases}
+\end{align}
+A joint in a chain rotates the link about the joint axis. Per unit joint rate,
+this adds \(\inframe{u_i}{0}\) to the angular velocity of the link and moves
+the tracked point at right angles to its lever arm
+\(\inframe{p_{\mathrm{COM},\ell}}{0}-\inframe{r_i}{0}\) from the joint. A joint outside the
+chain for that link has no influence over link, so its column in the jacobian is zero.
+The products \(\inframe{J_{v,\mathrm{COM},\ell}}{0}\,\dot q\) and
+\(\inframe{J_{\omega,\ell}}{0}\,\dot q\) are the velocity of the COM and the
+angular velocity of the link (which the COM shares) relative to the pelvis.
+
+\subsection{Whole-body center of mass}
+
+The center of mass of the robot is the mass-weighted average of the link centers
+of mass. With total mass \(M=\sum_\ell m_\ell\),
+\begin{equation}
+ \inframe{p_C}{0}=\frac1M\sum_\ell m_\ell\,\inframe{p_{\mathrm{COM},\ell}}{0}\in\mathbb R^3,
+ \qquad
+ \inframe{J_{v,C}}{0}=\frac1M\sum_\ell m_\ell\,\inframe{J_{v,\mathrm{COM},\ell}}{0}
+ \in\mathbb R^{3\times29},
+\end{equation}
+where we sum run over the 36 links with mass. The masses are constant, so
+the total Jacobian is the same weighted mean of the link Jacobians. Column \(i\) of
+\(\inframe{J_{v,C}}{0}\) therefore collects the motion of every link beyond
+in the sub-tree linkage of \(i\), weighted by its fraction total mass. The full body center of mass is a
+point, so we do not associate an orientation and no angular Jacobian (though the matrices referring to the link's
+orientation and angular velocities are still passed along with the positions for generalizing to other tasks that require
+the COM of a specific link).
+
+\subsection{Change of base frame}
+
+The pelvis is the natural root for the loop because every parent 
+to child relation in the URDF is defined with the pelvis as the ultimate parent with
+children branching out from it. This simplifies traversal and processing of the URDF, 
+but the pelvis moves as the robot moves and so is a poor reference for our
+tasks. We instead express the tasks relative to the right foot, frame \(B\),
+treating it as a stance foot fixed to the ground so that motion relative to
+\(B\) is motion relative to the ground. This is equivalently our final "world frame".
+
+The foot is one of the links, so every control loop we already compute the pose
+\(\inframe{R_B}{0}\), \(\inframe{p_B}{0}\) and the Jacobians
+\(\inframe{J_{v,B}}{0}\), \(\inframe{J_{\omega,B}}{0}\) of its frame. Let
+\(p\) be a tracked point, either a link center of mass \(p_{\mathrm{COM},\ell}\) or the
+whole-body center of mass \(p_C\), with pelvis-frame Jacobian
+\(\inframe{J_v}{0}\), and let \(\inframe{R_\ell}{0}\) and
+\(\inframe{J_{\omega,\ell}}{0}\) give the orientation of a link. All of these
+describe motion relative to the pelvis. We now derive the same quantities
+relative to the foot.
+
+We define the angular velocity \(\omega\) of a frame with rotation \(R\) by
+\(\dot R=[\omega]_\times R\), where \([a]_\times\in\mathbb R^{3\times3}\) is
+the skew-symmetric matrix for which \([a]_\times b=a\times b\). In these terms
+the loop provides
+\begin{equation}
+ \begin{aligned}
+  \inframe{\dot p}{0}&=\inframe{J_v}{0}\,\dot q, &\qquad
+  \inframe{\dot p_B}{0}&=\inframe{J_{v,B}}{0}\,\dot q,\\
+  \inframe{\omega_\ell}{0}&=\inframe{J_{\omega,\ell}}{0}\,\dot q, &\qquad
+  \inframe{\omega_B}{0}&=\inframe{J_{\omega,B}}{0}\,\dot q.
+ \end{aligned}
+ \label{eq:pelvis-rates}
+\end{equation}
+
+\emph{Position and orientation.} The pose of the foot in the pelvis frame is
+\(\inframe{T_B}{0}\), and its inverse converts pelvis coordinates into foot
+coordinates,
+\begin{equation}
+ \bigl(\inframe{T_B}{0}\bigr)^{-1}=
+ \begin{bmatrix}(\inframe{R_B}{0})^T&-(\inframe{R_B}{0})^T\,\inframe{p_B}{0}\\
+ 0_3^T&1\end{bmatrix}.
+\end{equation}
+The pose of a link relative to the foot is therefore
+\(\inframe{T_\ell}{B}=(\inframe{T_B}{0})^{-1}\,\inframe{T_\ell}{0}\). Applied
+to a point and to the rotation block, this gives
+\begin{align}
+ \inframe{p}{B}&=(\inframe{R_B}{0})^T
+  \bigl(\inframe{p}{0}-\inframe{p_B}{0}\bigr),\label{eq:base-position}\\
+ \inframe{R_\ell}{B}&=(\inframe{R_B}{0})^T\,\inframe{R_\ell}{0}.
+  \label{eq:base-rotation}
+\end{align}
+
+\emph{Translational Jacobian.} Differentiating~\eqref{eq:base-position} by the
+product rule,
+\begin{equation}
+ \frac{d}{dt}\,\inframe{p}{B}=
+ \frac{d}{dt}\bigl[(\inframe{R_B}{0})^T\bigr]
+ \bigl(\inframe{p}{0}-\inframe{p_B}{0}\bigr)
+ +(\inframe{R_B}{0})^T\bigl(\inframe{\dot p}{0}-\inframe{\dot p_B}{0}\bigr).
+\end{equation}
+The foot frame rotates relative to the pelvis, so its rotation satisfies
+\(\tfrac{d}{dt}\,\inframe{R_B}{0}
+=[\inframe{\omega_B}{0}]_\times\,\inframe{R_B}{0}\). Transposing, and using
+\([a]_\times^T=-[a]_\times\),
+\begin{equation}
+ \frac{d}{dt}\bigl[(\inframe{R_B}{0})^T\bigr]
+ =-(\inframe{R_B}{0})^T\,[\inframe{\omega_B}{0}]_\times .
+ \label{eq:foot-rotation-rate}
+\end{equation}
+Substituting,
+\begin{equation}
+ \frac{d}{dt}\,\inframe{p}{B}=(\inframe{R_B}{0})^T\Bigl(
+ \inframe{\dot p}{0}-\inframe{\dot p_B}{0}
+ -\inframe{\omega_B}{0}\times\bigl(\inframe{p}{0}-\inframe{p_B}{0}\bigr)
+ \Bigr).\label{eq:base-velocity}
+\end{equation}
+This equation represents the velocity observed from a moving frame. The
+first two terms are the velocity of the point relative to the foot position/origin. The
+third removes the motion the point would appear to have only because the foot
+frame is rotating. Reversing the cross product,
+\(-\inframe{\omega_B}{0}\times a=[a]_\times\,\inframe{\omega_B}{0}\), and
+inserting~\eqref{eq:pelvis-rates} expresses every term as a matrix acting on
+\(\dot q\). That matrix is the Jacobian relative to the foot,
+\begin{equation}
+ \inframe{J_v}{B}=(\inframe{R_B}{0})^T\Bigl(\inframe{J_v}{0}
+  -\inframe{J_{v,B}}{0}+\bigl[\inframe{p}{0}-\inframe{p_B}{0}\bigr]_\times
+  \,\inframe{J_{\omega,B}}{0}\Bigr).\label{eq:base-jacobian}
+\end{equation}
+
+\emph{Angular Jacobian.} The orientation is treated the same way.
+Differentiating~\eqref{eq:base-rotation} by the product rule,
+\begin{equation}
+ \frac{d}{dt}\,\inframe{R_\ell}{B}=
+ \frac{d}{dt}\bigl[(\inframe{R_B}{0})^T\bigr]\,\inframe{R_\ell}{0}
+ +(\inframe{R_B}{0})^T\,\frac{d}{dt}\,\inframe{R_\ell}{0}.
+\end{equation}
+The first derivative is~\eqref{eq:foot-rotation-rate}. The second is the
+definition of the link's angular velocity relative to the pelvis,
+\(\tfrac{d}{dt}\,\inframe{R_\ell}{0}
+=[\inframe{\omega_\ell}{0}]_\times\,\inframe{R_\ell}{0}\). Substituting both,
+and combining the two skew-symmetric matrices, which add like the vectors they
+are built from,
+\begin{align}
+ \frac{d}{dt}\,\inframe{R_\ell}{B}
+ &=-(\inframe{R_B}{0})^T\,[\inframe{\omega_B}{0}]_\times\,\inframe{R_\ell}{0}
+  +(\inframe{R_B}{0})^T\,[\inframe{\omega_\ell}{0}]_\times\,\inframe{R_\ell}{0}
+  \notag\\
+ &=(\inframe{R_B}{0})^T\,
+  \bigl[\inframe{\omega_\ell}{0}-\inframe{\omega_B}{0}\bigr]_\times
+  \,\inframe{R_\ell}{0}.
+\end{align}
+Now consider that each column of
+\(\inframe{R_\ell}{0}\) is one of the link's axes, a unit vector \(n\) written
+in pelvis frame coordinates, and the same column of \(\inframe{R_\ell}{B}\) is that
+axis written in foot coordinates. For each axis the equation therefore says
+\begin{equation}
+ \frac{d}{dt}\,\inframe{n}{B}=(\inframe{R_B}{0})^T
+ \Bigl(\bigl(\inframe{\omega_\ell}{0}-\inframe{\omega_B}{0}\bigr)
+ \times\inframe{n}{0}\Bigr).
+\end{equation}
+The right-hand side is the vector
+\((\inframe{\omega_\ell}{0}-\inframe{\omega_B}{0})\times\inframe{n}{0}\),
+converted from pelvis frame coordinates to foot frame coordinates. 
+In the foot frame, every axis of the link moves as if
+the link rotated with angular velocity
+\(\inframe{\omega_\ell}{0}-\inframe{\omega_B}{0}\). Indeed, the link's
+rotation relative to the foot is its rotation relative to the pelvis minus
+that of the foot. The difference is represented in pelvis coordinates so
+\((\inframe{R_B}{0})^T\) converts it to foot frame coordinates.
+With~\eqref{eq:pelvis-rates},
+\begin{equation}
+ \inframe{\omega_\ell}{B}=(\inframe{R_B}{0})^T
+ \bigl(\inframe{\omega_\ell}{0}-\inframe{\omega_B}{0}\bigr)
+ =(\inframe{R_B}{0})^T
+ \bigl(\inframe{J_{\omega,\ell}}{0}-\inframe{J_{\omega,B}}{0}\bigr)\,\dot q,
+\end{equation}
+and thus the matrix acting on \(\dot q\) is the angular Jacobian relative to the
+foot,
+\begin{equation}
+ \inframe{J_{\omega,\ell}}{B}=(\inframe{R_B}{0})^T
+  \bigl(\inframe{J_{\omega,\ell}}{0}-\inframe{J_{\omega,B}}{0}\bigr).
+  \label{eq:base-angular}
+\end{equation}
+
+Note that with the foot fixed, the right-leg joints move the pelvis and everything
+attached to it, so their columns, which are zero in the pelvis-frame Jacobian
+of a hand, become nonzero in frame \(B\).
+
+Each control cycle thus consists of one forward pass through all links and joints followed by three
+queries, each a change of base into frame \(B\): one for the whole-body
+center of mass, one for the left hand, and one for the right hand. The first
+gives \(\inframe{p_C}{B}\) and \(\inframe{J_{v,C}}{B}\). The other two give
+the pose and Jacobians of the hand link at the end of each arm. Writing the
+subscript \(h\) for either hand, with \(h=L\) for the left hand and \(h=R\)
+for the right, these are \(\inframe{p_{\mathrm{COM},h}}{B}\),
+\(\inframe{R_h}{B}\), \(\inframe{J_{v,\mathrm{COM},h}}{B}\), and
+\(\inframe{J_{\omega,h}}{B}\). These are the inputs to the inverse kinematics.
 
 \section{Inverse Kinematics}
 
@@ -184,7 +496,7 @@ The reference rates add feedback with scalar gain \(\lambda_s=20\,\mathrm{s}^{-1
  \inframe{\omega_{r,h}}{B}(t)&=\inframe{\omega_{d,h}}{B}(t)
  +\lambda_s(\inframe{n_h}{B}(t-\Delta t)\times\inframe{n_{d,h}}{B}(t-\Delta t)),\\
  \inframe{v_{r,h}}{B}(t)&=\inframe{v_{d,h}}{B}(t)
- +\lambda_s(\inframe{p_{d,h}}{B}(t-\Delta t)-\inframe{p_h}{B}(t-\Delta t)).
+ +\lambda_s(\inframe{p_{d,h}}{B}(t-\Delta t)-\inframe{p_{\mathrm{COM},h}}{B}(t-\Delta t)).
 \end{align}
 The angular feedback axis turns the current normal toward the desired normal,
 with magnitude proportional to the sine of the angle between them.
@@ -213,13 +525,13 @@ with the desired direction flipped. Its local \(y\)-axis turns toward base
 \(-z\). For the corresponding \(-90^\circ\) rotation, the retained
 components are \((a,b)^T\).
 
-The translational and angular Jacobians \(\inframe{J_{v,h}}{B}\) and
+The translational and angular Jacobians \(\inframe{J_{v,\mathrm{COM},h}}{B}\) and
 \(\inframe{J_{\omega,h}}{B}\) are each \(3\times29\). Each hand task stacks
 three right foot base translation rows over two hand-frame pointing rows,
 \begin{equation}
- J_h=\taskstack{\inframe{J_{v,h}}{B}}{A_h\inframe{J_{\omega,h}}{B}}
+ J_h=\taskstack{\inframe{J_{v,\mathrm{COM},h}}{B}}{A_h\,\inframe{J_{\omega,h}}{B}}
  \in\mathbb R^{5\times29},\qquad
- \dot x_{r,h}=\taskstack{\inframe{v_{r,h}}{B}}{A_h\inframe{\omega_{r,h}}{B}}
+ \dot x_{r,h}=\taskstack{\inframe{v_{r,h}}{B}}{A_h\,\inframe{\omega_{r,h}}{B}}
  \in\mathbb R^5 .
 \end{equation}
 The two hands share one ten-component task, with the left hand first,
@@ -270,7 +582,7 @@ The primary solve gives all joints equal weight. Its joint velocity
 \(\dot q_p\) also moves the hands by \(J_s\dot q_p\), so the secondary
 task needs to supply only the residual \(r_s\),
 \begin{align}
- \dot q_p &= J_p^{\dagger}\inframe{\dot x_{r,p}}{B}, &
+ \dot q_p &= J_p^{\dagger}\,\inframe{\dot x_{r,p}}{B}, &
  N_p &= I_{29}-J_p^{\dagger}J_p,\\
  r_s &= \dot x_{r,s}-J_s\dot q_p, &
  J_s^* &= J_sN_p .
