@@ -134,7 +134,7 @@
     \centering
     \includegraphics[width=0.5\linewidth]{juggling.png}
     \caption{Joker the Juggler in action}
-    \label{fig:placeholder}
+    \label{fig:placeholde1}
 \end{figure}
 \section{Introduction and Objectives}
 Joker the Juggler is a Unitree G1 humanoid robot that juggles. It stands on a fixed right foot and is simulated kinematically at 100 Hz without physical dynamics. Balls are introduced by shooting them at the robot from a random position in front of it. The robot catches ones within reach and juggles them with two hands while keeping its center of mass above the supporting foot. One can shoot a ball at any time and change the throw and disturbance settings while the robot is running.
@@ -798,7 +798,57 @@ aimed near the point halfway between the two rest positions, shifted by up to
 0.1\,m forward/backwards and up to 0.4\,m sideways, and it is launched
 using~\eqref{eq:launch} with a flight time of 0.8\,s.
 
+\subsection{Features and Cases Handled}
+
+\begin{itemize}
+\item Balls can be shot at the robot at any time and in any number. The catch
+ point of a shot is not known in advance due to non-determinism
+\item The flight of a ball can be disturbed by throw noise, drag, a constant
+ wind, and gusts. The predictor ignores these effects
+\item The flight time range, the sideways spread of the throws, the hold time,
+ the throw noise, the drag, the wind and the gust strength can be changed interactively
+\item When two balls come down at the same time, each hand takes one.
+\item When three or more balls come down together, the planner takes the plan that catches the most and lets the others fall.
+\item A ball that lands out of reach is left alone. A hand with nothing else to do still goes for a ball that was given to neither hand if it lands within reach.
+\item A hand that is still holding a ball when its next ball is about to
+ arrive throws early, down to the minimum hold time of 0.2\,s.
+\item Every dropped ball is logged with one of five reasons, which are out of
+ reach, too late, hand occupied, needed more than two hands, and missed. A
+ ball is missed when a hand went for it and did not get close enough.
+\item Near the edge of the arm's workspace the hand Jacobian becomes singular,
+ and the damped inverse limits how much the task error is amplified (see
+ \emph{Damped inverse}).
+\item The joint weighting in the hand task makes the arms do the reaching, so
+ the waist and the legs move less.
+\end{itemize}
+
+There are also cases that we do not handle. Joint position and velocity limits
+are not strictly enforced (but followed). In normal juggling the fastest joint stays below 12\,rad/s, but a hand target near the edge of the arm's reach can produce much larger joint speeds. We do not check for collisions between the arms and the body or between the two arms. Finally, a catch is only a distance test with no model of the contact between
+the ball and the hand or gripping with fingers.
+\newpage
+
+\subsection{Manipulability ellipsoid}
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.75 \linewidth]{manipulability.png}
+    \caption{Joker the Juggler reaching for a ball}
+    \label{fig:placeholder2}
+\end{figure}
+Since we used the SVD-based inverse on the Jacobians during inverse kinematics, we know the singular values associated with the motion of the hands. We can thus calculate the manipulability at each hand and show the manipulability ellipsoid. When the singular value becomes too small (required joint velocities are too large) the ellipsoid turns red. This is shown in the above figure, where Joker is reaching for a ball at the edge of its workspace.
+
+\subsection{Self intersection}
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.75 \linewidth]{intersection.png}
+    \caption{Joker the Juggler's elbow inside its body}
+    \label{fig:placeholder3}
+\end{figure}
+There is no planning to avoid the self intersection of the links. Thus, when the high air drag causes the balls to not fly as far as intended (as shown in the above figure) the elbow intersects the body.
+
+
 \end{document}
+
+
 
 
 % Archived Daedalus2 template body. Add new report sections above \end{document}.
