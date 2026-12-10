@@ -8,6 +8,7 @@
 
 \usepackage[T1]{fontenc} % proper rendering of accented characters in author names
 \usepackage{bm}
+\usepackage{float}
 \usepackage{amsmath}
 \newcommand{\inframe}[2]{{}^{#2}\vert\mkern1mu{#1}}
 % Two stacked blocks split by a dashed rule. Built from TeX primitives rather than
@@ -129,21 +130,40 @@
 \begin{document}
 
 \maketitle
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.5\linewidth]{juggling.png}
+    \caption{Joker the Juggler in action}
+    \label{fig:placeholder}
+\end{figure}
+\section{Introduction and Objectives}
+Joker the Juggler is a Unitree G1 humanoid robot that juggles. It stands on a fixed right foot and is simulated kinematically at 100 Hz without physical dynamics. Balls are introduced by shooting them at the robot from a random position in front of it. The robot catches ones within reach and juggles them with two hands while keeping its center of mass above the supporting foot. One can shoot a ball at any time and change the throw and disturbance settings while the robot is running.
 
-\section{Tasks and Organization}
+We chose juggling as it involves extensive use of forward and inverse kinematics and pose an interesting problem. Catching requires each hand to be at a certain time and place. Similarly, a controlled throw must have the hand move with a certain velocity at release (which becomes the ball's velocity), so tracking errors results in position errors. All of this motion occurs while a higher priority task (center of mass) is active. We were also interested in the cases where some constraints cannot be satisfied, for example when several balls come down simultaneously.
 
-Our objective is a humanoid that juggles balls whose paths are noisy and
-uncertain. We generate balls arriving from random directions with throw noise, drag, and
-wind gusts perturbing their flight. The robot's task is to catch as best as possible and
-juggle the balls in its control. We treat the right foot of the 29-joint Unitree G1 as fixed
-to the ground and express every task in its frame \(B\). The controller
-tracks three tasks in strict priority order. The primary task (2 coordinates)
-holds the horizontal position of the whole-body center of mass at the origin
-of \(B\), above the supporting foot. The secondary task (10 coordinates)
-places both hands to catch and throw, each with three coordinates for the
-position of the hand link's center of mass and two for the direction its palm
-faces. The tertiary task (29 coordinates) draws every joint toward its zero
-angle.
+We assume finite joint velocities with perfect information of the robot and each ball. However, the system is not fully determinstic, as balls are affected by random wind and gusts, and the robot's throws are also random to an extent. The system thus enables us to impose unsatisfiable constraints and demonstrate how methods learned in class compensate and/or create edge cases under more complex tasks. 
+
+Our code is available at \url{https://github.com/ArhumJain/juggler-133a}.
+
+\section{DOFs, Tasks and Organization}
+We use the 29-DOF model of the Unitree G1 and its URDF without modification. All joints are revolute (six in each leg, three in the waist (rpy) and seven in each arm). The model has no finger joints and the ball is considered "caught" when it comes within 8 cm of the hand frame.
+
+The root of the URDF is the pelvis, which is not attached to the world. We fix the right foot to the ground and express every task relative to its frame $B$, as described in the \emph{Change of base frame} section. The right leg then acts as the first six joints of a chain from the ground up to the pelvis, and each hand is reached through 16 joints (namely six in the right leg, three in the waist and seven in that arm).
+
+Our tasks use 12 coordinates in total, two for the primary center of mass task and five for each hand for secondary juggling task, which leaves 17 redundant degrees of freedom. We utilize this redundancy by weighing the joints so that arms do most of the reaching and by having a tertiary task of returning all joints to their respective zero posture. The left leg is not in the chain to either hand and thus only contributes to the primary and tertiary tasks.
+
+% Our objective is a humanoid that juggles balls whose paths are noisy and
+% uncertain. We generate balls arriving from random directions with throw noise, drag, and
+% wind gusts perturbing their flight. The robot's task is to catch as best as possible and
+% juggle the balls in its control. We treat the right foot of the 29-joint Unitree G1 as fixed
+% to the ground and express every task in its frame \(B\). The controller
+% tracks three tasks in strict priority order. The primary task (2 coordinates)
+% holds the horizontal position of the whole-body center of mass at the origin
+% of \(B\), above the supporting foot. The secondary task (10 coordinates)
+% places both hands to catch and throw, each with three coordinates for the
+% position of the hand link's center of mass and two for the direction its palm
+% faces. The tertiary task (29 coordinates) draws every joint toward its zero
+% angle.
 
 \section{Kinematic Chain}
 The development/computation for our 29-DOF humanoid robot begins with processing the URDF and all the links/joints. The URDF strictly orders children joints/links after parent joint/links which we leverage in storing and assigning transforms to each frame in the linkage.
@@ -634,7 +654,152 @@ directions the factor is \(1-s g(s)\), so lower-priority motion
 can affect higher-priority tracking. This is the tradeoff for bounding the
 inverse gain near singularities.
 
+\section{Juggling}
+All ball and palm quantities are expressed in the
+right foot frame \(B\), with \(z\) pointing up, and the control rate is \(\Delta t=0.01\)\,s.
+Each ball has a position \(p_b\in\mathbb R^3\) and a velocity
+\(v_b\in\mathbb R^3\). While a ball is in the air its acceleration is
+\begin{equation}
+ a_b=-\bar g\,e_z+c\,(w+w_g-v_b),\qquad \bar g=\tfrac14\cdot9.81\,\mathrm{m/s^2},
+ \label{eq:ball-accel}
+\end{equation}
+where \(e_z\) is the unit vector pointing up, \(c\) is the drag coefficient,
+\(w\) is the constant wind velocity, and \(w_g\) is the gust. (This implies wind and gusts only affect the balls when \(c>0\).) We use a quarter of real gravity so
+that the juggling is slow enough to watch. A throw that stays in the air for
+1.2\,s then rises \(\bar gT^2/8=0.44\)\,m whereas real gravity would require 1.77\,m. The state of every flying ball is integrated each cycle with
+\begin{equation}
+ p_b\leftarrow p_b+v_b\,\Delta t+\tfrac12a_b\,\Delta t^2,\qquad
+ v_b\leftarrow v_b+a_b\,\Delta t .
+\end{equation}
+
+The gust is a random walk with pullback towards zero with time constant $\tau = 1$:
+\begin{equation}
+ w_g\leftarrow w_g-\frac{\Delta t}{\tau}\,w_g
+ +\sigma_g\sqrt{\frac{2\Delta t}{\tau}}\;\xi,\qquad \xi\sim\mathcal N(0,I_2).
+\end{equation}
+Throws are also noisy, i.e. when a hand lets go of a ball, the ball gets the velocity of the palm plus Gaussian noise with standard
+deviation \(\sigma_v\) on each axis (parameter).
+
+\subsection{Predicting ball trajectory}
+Each palm has a rest position in front of the body, \(p_{\mathrm{rest},h}\)
+for hand \(h\). All balls are caught at one height \(z_c\), which is the mean
+height of the two rest positions. For every ball in the air we predict the
+time \(t^*\) until it comes back down to height \(z_c\) and the point \(p^*\) using a parabola with no drag,
+\begin{equation}
+ t^*=\frac{v_{b,z}+\sqrt{v_{b,z}^2+2\bar g\,(p_{b,z}-z_c)}}{\bar g},\qquad
+ p^*=p_b+v_b\,t^*-\tfrac12\bar g\,e_z\,{t^*}^2 .
+ \label{eq:landing}
+\end{equation}
+This is the later root of \(z_c=p_{b,z}+v_{b,z}t-\tfrac12\bar gt^2\). If the
+determinant is negative, the ball never reaches the catch height and is ignored as "too late".
+
+Solving the same parabola for the initial velocity gives the velocity a ball
+needs when released at \(p_0\) to arrive at \(p_f\) after a flight time \(T\),
+\begin{equation}
+ v_0=\frac{p_f-p_0}{T}+\tfrac12\bar g\,e_z\,T .
+ \label{eq:launch}
+\end{equation}
+
+Importantly, this prediction leaves out drag and wind, which can be changed interactively. We handle this by repeating the prediction every cycle from the current state of the ball. This is the non-determinism that allows us to experiment with the robot's response to various situations.
+
+To catch the balls, each hand keeps a list of goals tuple $(p_{palm}, v_{palm}, t)$ which correspond to the time $t$ at which the palm should have position/velocity $p_{palm}, v_{palm}$.
+
+\subsection{Hand trajectories}
+Hand trajectories are generated in real time by a juggling planner that reacts to the balls. Every control cycle the planner gives the desired position and velocity of each palm to the inverse kinematics. It then receives the actual position and velocity of each palm (computed by the forward kinematics of the new joint command). It utilizes them to move the balls
+and plan the next cycle. The planner works only with palm positions and has no knowledge of joints. 
+
+Each hand keeps a list of goals, where a goal is a palm position, a palm
+velocity, and the time to reach them. The desired palm motion is a cubic
+spline from the current desired position and velocity to the first goal, and
+the spline is recomputed every cycle, which allows for smooth motions. For a catch, the hand is given the goal of being at rest at the predicted
+landing point \(p^*\). Since \(p^*\) is updated every cycle, the goal is
+updated with it. A rest-to-rest cubic over a distance \(d\) in a time \(T\)
+has a peak speed of \(1.5\,d/T\), so to keep the hand under a speed limit of
+\(v_{\max}=2\)\,m/s a move of length \(d\) needs at least
+\begin{equation}
+ T_{\mathrm{move}}=\frac{1.5\,d}{v_{\max}} .
+ \label{eq:move-time}
+\end{equation}
+
+A throw is released from the point \(p_r\) where the hand is holding the ball,
+at a time \(t_r\), with the velocity \(v_0\) from~\eqref{eq:launch}. It
+consists of three goals separated by a stroke time \(t_s=0.1\)\,s. The hand
+first winds up to \(p_r-\tfrac12v_0t_s\) and is at rest there at \(t_r-t_s\).
+It then passes through \(p_r\) with velocity \(v_0\) at \(t_r\), and it
+follows through to rest at \(p_r+\tfrac12v_0t_s\) at \(t_r+t_s\). The wind up
+position is chosen so that a constant acceleration from rest reaches \(p_r\)
+with exactly the velocity \(v_0\) after \(t_s\).
+
+Since the secondary task tracks the center of mass of the hand link, and a ball sits on the palm 5\,cm above that point. The desired hand position is the desired palm position minus \((0,0,0.05)\)\,m, the desired hand velocity is equal to the palm velocity, and the palm is kept facing up with zero angular velocity.
+
+\subsection{Catching and releasing with the actual hand}
+
+Catches and releases are decided using the actual palm. After the
+inverse kinematics produces the new joint command, forward kinematics gives
+the palm position \(p_k\) for this cycle, and the palm velocity is estimated
+from finite differences. We extrapolate it with
+\begin{equation}
+ \bar v_k=\frac{p_k-p_{k-1}}{\Delta t},\qquad v_k=1.5\,\bar v_k-0.5\,\bar v_{k-1}.
+\end{equation}
+
+A ball is caught by a hand when the ball is moving down, the hand is empty,
+the ball is within 8\,cm of the palm, and the two are no longer getting
+closer, which we test with \((p_b-p_k)\cdot(v_b-v_k)\ge0\). From then on the
+ball moves with the palm. At the release cycle the ball is let go with the
+velocity \(v_k\) plus the throw noise, thus any tracking error at the release
+turns directly into an error in where the ball comes down. A ball that falls
+8\,cm below the catch height without being caught counts as dropped and is removed from the scene after approximately one second.
+
+\subsection{Juggling logic}
+As planning is not the main part of ME133a, we have decided to put the logic inside the appendix.
+
+\newpage
+\section{Appendix}
+\subsection{Assigning balls to hands}
+
+The planner considers the next four balls that will come down, counting the
+balls in the air and also held balls. Each of
+these can be given to the left hand, to the right hand, or to neither which makes \(3^4=81\) possible plans. All of them are checked every cycle.
+
+A plan is feasible if each hand can make its catches one after the other.
+Suppose a hand is free at time \(t_f\) at position \(p_f\), then it can catch a
+ball that lands at \(p^*\) at time \(t_\ell\) if
+\begin{equation}
+ \lVert p^*-p_{\mathrm{rest},h}\rVert\le r_{\max}
+ \qquad\text{and}\qquad
+ t_f+\frac{1.5\,\lVert p^*-p_f\rVert}{v_{\max}}\le t_\ell .
+\end{equation}
+We take \(r_{\max}=0.65\)\,m of the rest position of the hand. After the catch the hand is holding a ball that it has to throw before it can catch again, so for its next ball we set \(p_f=p^*\) and \(t_f=t_\ell+0.3\)\,s, which is a minimum hold of 0.2\,s plus the follow through.
+
+Among the feasible plans we take the one that catches the most balls and break ties by the smallest total hand travel. The plan from the previous cycle is kept unless a new plan catches more balls (without this the hands would
+switch back and forth between two plans that are about equally good). An empty hand then moves toward its next assigned ball. A hand with no ball assigned goes for a ball that was left to neither hand (provided it lands within reach and otherwise returns to its rest position).
+
+\subsection{Planning a throw}
+
+A hand normally releases 0.3\,s after the catch. If the same hand has another
+ball to catch, the release is moved earlier so that the hand can still get
+there in time, but never earlier than 0.2\,s after the catch. Throws are aimed
+at the rest position of the other hand, at the catch height.
+
+The planner tries a list of candidate throws. The first ten are random, with
+the flight time drawn uniformly between a minimum and a maximum setting and
+the aim point moved horizontally by up to a spread setting. These are followed
+by eleven throws with no spread whose flight times cover the same range
+evenly. For each candidate the planner adds the thrown ball to the
+list of balls coming down and repeats the search of the previous section, this time requiring 0.05\,s of spare time on every catch. It uses the first candidate for which the thrown ball can be caught without giving up any other ball.
+
+If no candidate passes, the hand keeps the ball and tries again in the next cycle. The exception is a hand which has to be empty for its own next catch. In that case it makes the best throw found.
+
+\subsection{Shooting balls at the robot}
+
+All balls enter the system by being shot at the robot. A shot starts 2\,m in
+front of the robot at the catch height, up to 0.5\,m to either side. It is
+aimed near the point halfway between the two rest positions, shifted by up to
+0.1\,m forward/backwards and up to 0.4\,m sideways, and it is launched
+using~\eqref{eq:launch} with a flight time of 0.8\,s.
+
 \end{document}
+
 
 % Archived Daedalus2 template body. Add new report sections above \end{document}.
 \section{Introduction}
