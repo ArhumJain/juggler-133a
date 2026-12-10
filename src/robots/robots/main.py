@@ -241,7 +241,7 @@ class TrajectoryNode(Node):
             #r = self.radius_COM
             #pd_COM = self.pcenter_COM[:2] + np.array([r*cos(theta_COM), r*sin(theta_COM)])
             pd_COM = self.pcenter_COM[:2]
-            vd_COM = np.array([0, 0])
+            vd_COM = np.zeros(2)
 
             # the hands go where the juggler wants the palms, keeping the palms up
             (p_left, v_left), (p_right, v_right) = self.juggler.plan(self.t - self.t_juggle)
